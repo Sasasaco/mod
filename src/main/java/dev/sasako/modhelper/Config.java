@@ -18,6 +18,19 @@ public class Config {
     public String tempmute = "/tempmute {nick} ";
     public String tempwarn = "/tempwarn {nick} 2.5";
 
+    public String fly = "fly";
+    public String spec = "/spec {nick}";
+    public String tp = "/tp {nick}";
+
+    /** Кнопки мута в меню: название и то, что дописать после ника. Замени на сроки и пункты своего сервера */
+    public List<Reason> muteReasons = List.of(
+            new Reason("Оскорбления", "30m оскорбления"),
+            new Reason("Флуд", "15m флуд"),
+            new Reason("Капс", "10m капс"),
+            new Reason("Реклама", "1d реклама"));
+
+    public record Reason(String label, String args) {}
+
     /** Звёздочка в конце = любые окончания (таргет* поймает «таргетит») */
     public List<String> words = List.of(
             "сасасако*", "сасако*", "сасок", "сасун*", "sasasaco", "sasaco", "sasako",

@@ -1,7 +1,11 @@
 package dev.sasako.modhelper;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.sasako.modhelper.mixin.ChatAccessor;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import java.util.regex.Matcher;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -16,6 +20,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
@@ -27,6 +32,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public class ModHelper implements ClientModInitializer {
+    private static final Pattern SPEC = Pattern.compile("(?<![\\p{L}\\p{N}_])(спек|spec)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private Config config;
     private final List<Pattern> patterns = new ArrayList<>();
     private String lastSent = "";
@@ -52,13 +59,14 @@ public class ModHelper implements ClientModInitializer {
         add(category, "remind1", GLFW.GLFW_KEY_KP_1, () -> open(config.remind1));
         add(category, "remind2", GLFW.GLFW_KEY_KP_2, () -> open(config.remind2));
         add(category, "vanish", GLFW.GLFW_KEY_KP_3,
-                () -> {
-                    Minecraft.getInstance().player.connection.sendCommand(config.vanish);
-                    Minecraft.getInstance().setScreen(null);
-                });
+                () -> send(config.vanish));
         add(category, "kick", GLFW.GLFW_KEY_KP_4, () -> open(config.kick));
         add(category, "tempmute", GLFW.GLFW_KEY_KP_5, () -> open(config.tempmute));
         add(category, "tempwarn", GLFW.GLFW_KEY_KP_6, () -> open(config.tempwarn));
+
+        add(category, "fly", GLFW.GLFW_KEY_KP_7, () -> send(config.fly));
+        add(category, "spec", GLFW.GLFW_KEY_KP_8, () -> open(config.spec));
+        add(category, "tp", GLFW.GLFW_KEY_KP_9, () -> open(config.tp));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             for (Action a : actions) {
@@ -70,7 +78,15 @@ public class ModHelper implements ClientModInitializer {
 
         // Кнопки над строкой чата
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-            if (screen instanceof ChatScreen) addButtons(screen, width, height);
+            if (!(screen instanceof ChatScreen)) return;
+            addButtons(screen, width, height);
+            ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
+                if (click.button() != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return true;
+                String nick = nickAt(click.x(), click.y(), height);
+                if (nick == null) return true;
+                client.setScreen(new ActionScreen(this, config, nick));
+                return false;
+            });
         });
 
         // Запоминаем свои сообщения, чтобы не дзинькать на самого себя
@@ -96,7 +112,7 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private void addButtons(Screen screen, int width, int height) {
-        String[] labels = {"Таргет", "Задержка", "Ваниш", "Кик", "Мут", "Варн"};
+        String[] labels = {"Закреп", "Дуэль", "Ваниш", "Кик", "Мут", "Варн", "Флай", "Спек", "ТП"};
         int w = Math.min(60, (width - 4) / labels.length - 2);
         for (int i = 0; i < labels.length; i++) {
             Runnable run = actions.get(i).run();
@@ -105,6 +121,47 @@ public class ModHelper implements ClientModInitializer {
                     .build();
             Screens.getButtons(screen).add(button);
         }
+    }
+
+    void send(String command) {
+        Minecraft client = Minecraft.getInstance();
+        client.player.connection.sendCommand(command.startsWith("/") ? command.substring(1) : command);
+        client.setScreen(null);
+    }
+
+    void prefill(String text) {
+        Minecraft.getInstance().setScreen(new PrefillChat(text, text.length()));
+    }
+
+    /** Ник онлайн-игрока в той строке чата, по которой кликнули */
+    private String nickAt(double x, double y, int height) {
+        Minecraft client = Minecraft.getInstance();
+        ChatAccessor chat = (ChatAccessor) client.gui.getChat();
+        double scale = client.options.chatScale().get();
+        int lineHeight = (int) (9.0 * (client.options.chatLineSpacing().get() + 1.0));
+        double fromBottom = height - 40 - y;
+        if (fromBottom < 0 || scale <= 0) return null;
+        int index = (int) (fromBottom / (scale * lineHeight)) + chat.modhelper$scroll();
+        if (index >= chat.modhelper$lines().size()) return null;
+
+        StringBuilder line = new StringBuilder();
+        chat.modhelper$lines().get(index).content().accept((i, style, codePoint) -> {
+            line.appendCodePoint(codePoint);
+            return true;
+        });
+
+        String best = null;
+        int bestAt = Integer.MAX_VALUE;
+        for (PlayerInfo info : client.getConnection().getOnlinePlayers()) {
+            String name = info.getProfile().name();
+            if (name.equals(client.player.getScoreboardName()) || !name.matches("[A-Za-z0-9_]{3,16}")) continue;
+            Matcher m = Pattern.compile("(?<![A-Za-z0-9_])" + name + "(?![A-Za-z0-9_])").matcher(line);
+            if (m.find() && m.start() < bestAt) {
+                best = name;
+                bestAt = m.start();
+            }
+        }
+        return best;
     }
 
     /** Ник, уже набранный в открытом чате (если там только он) */
@@ -155,9 +212,23 @@ public class ModHelper implements ClientModInitializer {
         }
 
         if (now - lastDing < 1000) return;
+
+        // «спек» в чате: уведомление в углу экрана и дзинь
+        if (SPEC.matcher(text).find()) {
+            lastDing = now;
+            Minecraft client = Minecraft.getInstance();
+            SystemToast.add(client.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+                    Component.literal("Просят спек"), Component.literal(full));
+            client.getSoundManager().play(
+                    SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f));
+            return;
+        }
         for (Pattern p : patterns) {
             if (p.matcher(text).find()) {
                 lastDing = now;
+                SystemToast.add(Minecraft.getInstance().getToastManager(),
+                        SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+                        Component.literal("Упоминание"), Component.literal(full));
                 Minecraft.getInstance().getSoundManager().play(
                         SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0f, 1.0f));
                 return;
