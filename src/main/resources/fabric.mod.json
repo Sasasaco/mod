@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "modhelper",
+  "version": "1.1.0",
+  "name": "ModHelper",
+  "description": "Быстрые команды и звук при упоминании",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.sasako.modhelper.ModHelper"] },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
