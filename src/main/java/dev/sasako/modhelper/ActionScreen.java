@@ -36,7 +36,7 @@ public class ActionScreen extends Screen {
         buttonsTop = top + 36 + quote.size() * 10 + 8;
         count = 0;
         button("Телепорт", () -> mod.send(fill(config.tp)));
-        button("Варн 2.5", () -> mod.prefill(fill(config.tempwarn)));
+        button("Варн 2h 2.5", () -> mod.prefill(fill(config.tempwarn)));
         button("Бан 2h 2.5", () -> mod.prefill(fill(config.ban)));
         button("Кик за ник", () -> mod.prefill(fill(config.kick)));
         button("Мут (вписать самому)", () -> mod.prefill(fill(config.tempmute)));

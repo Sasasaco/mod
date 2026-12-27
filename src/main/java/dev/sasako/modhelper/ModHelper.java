@@ -47,6 +47,12 @@ public class ModHelper implements ClientModInitializer {
     public static final Set<Object> NO_FOCUS = Collections.newSetFromMap(new WeakHashMap<>());
     KeyMapping menuKey;
     private String clickedLine = "";
+    /** Объявления о наказаниях: на них не звеним */
+    private static final Pattern PUNISH = Pattern.compile(
+            "(забанил|забанен|замутил|замучен|заблокировал|кикнул|предупредил|выдал[аи]? (бан|мут|варн|пред)|\\b(banned|muted|warned|kicked)\\b)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /** Куски текста закрепа, кто бы его ни отправил */
+    private static final String[] PIN_PARTS = {"не хочет начинать пвп", "задержка дуэлей как", "лезьте на прицел"};
     private Config config;
     private final List<Pattern> patterns = new ArrayList<>();
     private String lastSent = "";
@@ -284,6 +290,12 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private void check(String full) {
+        if (PUNISH.matcher(full).find()) return;
+        String lower = full.toLowerCase();
+        for (String part : PIN_PARTS) {
+            if (lower.contains(part)) return;
+        }
+
         long now = System.currentTimeMillis();
         if (!lastSent.isEmpty() && now - lastSentAt < 5000 && full.contains(lastSent)) return;
 

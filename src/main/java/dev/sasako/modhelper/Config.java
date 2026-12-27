@@ -30,7 +30,7 @@ public class Config {
     public String vanish = "vanish";
     public String kick = "/kick {nick} Смените ник !!!";
     public String tempmute = "/tempmute {nick} ";
-    public String tempwarn = "/tempwarn {nick} 2.5";
+    public String tempwarn = "/tempwarn {nick} 2h 2.5";
 
     public String fly = "fly";
     public String tp = "/tp {nick}";
@@ -64,7 +64,11 @@ public class Config {
         try {
             if (Files.exists(path)) {
                 Config c = gson.fromJson(Files.readString(path, StandardCharsets.UTF_8), Config.class);
-                if (c != null) return c;
+                if (c != null) {
+                    // старый шаблон из прошлых версий был без срока
+                    if ("/tempwarn {nick} 2.5".equals(c.tempwarn)) c.tempwarn = "/tempwarn {nick} 2h 2.5";
+                    return c;
+                }
             } else {
                 Files.writeString(path, gson.toJson(new Config()), StandardCharsets.UTF_8);
             }
