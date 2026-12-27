@@ -1,7 +1,7 @@
 {
   "required": true,
   "package": "dev.sasako.modhelper.mixin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "client": ["ChatAccessor"],
   "injectors": { "defaultRequire": 1 }
 }

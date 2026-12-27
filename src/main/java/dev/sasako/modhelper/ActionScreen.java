@@ -24,7 +24,6 @@ public class ActionScreen extends Screen {
         row = 0;
         addRenderableWidget(new StringWidget(width / 2 - 100, 12, 200, 12, title, font));
         button("Телепорт", () -> mod.send(fill(config.tp)));
-        button("Спек", () -> mod.send(fill(config.spec)));
         button("Варн 2.5", () -> mod.prefill(fill(config.tempwarn)));
         button("Кик за ник", () -> mod.prefill(fill(config.kick)));
         button("Мут (вписать самому)", () -> mod.prefill(fill(config.tempmute)));

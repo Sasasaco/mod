@@ -13,20 +13,19 @@ import java.util.List;
 public class Config {
     public String remind1 = "!Напомню. На ффа, если игрок не хочет начинать пвп, то не преследуйте его! Это считается за таргет. Также нельзя мешать процессу пвп - не лезьте на прицел игроков, ходя между ними.";
     public String remind2 = "!Также запрещена задержка дуэлей как в самом режиме, так и на аренах ФФА. (правило 2.5)";
+    public int pinDelaySeconds = 3;
     public String vanish = "vanish";
     public String kick = "/kick {nick} Смените ник !!!";
     public String tempmute = "/tempmute {nick} ";
     public String tempwarn = "/tempwarn {nick} 2.5";
 
     public String fly = "fly";
-    public String spec = "/spec {nick}";
     public String tp = "/tp {nick}";
 
     /** Кнопки мута в меню: название и то, что дописать после ника. Замени на сроки и пункты своего сервера */
     public List<Reason> muteReasons = List.of(
             new Reason("Оскорбления", "30m оскорбления"),
             new Reason("Флуд", "15m флуд"),
-            new Reason("Капс", "10m капс"),
             new Reason("Реклама", "1d реклама"));
 
     public record Reason(String label, String args) {}
