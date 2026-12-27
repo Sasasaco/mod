@@ -13,6 +13,19 @@ import java.util.List;
 public class Config {
     public String remind1 = "!Напомню. На ффа, если игрок не хочет начинать пвп, то не преследуйте его! Это считается за таргет. Также нельзя мешать процессу пвп - не лезьте на прицел игроков, ходя между ними.";
     public String remind2 = "!Также запрещена задержка дуэлей как в самом режиме, так и на аренах ФФА. (правило 2.5)";
+    public String ban = "/tempban {nick} 2h 2.5";
+    public String guide = "https://sites.google.com/view/personalcristalium?usp=sharing";
+    public boolean soundOn = true;
+    public int soundVolume = 30;
+    public int soundType = 0;
+    public int wheelColor = 0;
+    public int wheelRadius = 90;
+    public boolean hoverSelect = true;
+    public int hoverMs = 700;
+    public java.util.Set<String> hidden = new java.util.HashSet<>();
+    public boolean chibi = true;
+    public int chibiSize = 2;
+    public int chibiHat = 1;
     public int pinDelaySeconds = 3;
     public String vanish = "vanish";
     public String kick = "/kick {nick} Смените ник !!!";
@@ -34,6 +47,16 @@ public class Config {
     public List<String> words = List.of(
             "сасасако*", "сасако*", "сасок", "сасун*", "sasasaco", "sasaco", "sasako",
             "хелпер*", "модер*", "таргет*", "задежк*", "задерж*", "тп");
+
+    void save() {
+        try {
+            Files.writeString(FabricLoader.getInstance().getConfigDir().resolve("modhelper.json"),
+                    new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(this),
+                    StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            System.err.println("[ModHelper] Не удалось сохранить настройки: " + e);
+        }
+    }
 
     static Config load() {
         Path path = FabricLoader.getInstance().getConfigDir().resolve("modhelper.json");

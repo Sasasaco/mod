@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "modhelper",
-  "version": "2.0.1",
+  "version": "2.3.0",
   "name": "ModHelper",
   "description": "Быстрые команды и звук при упоминании",
   "environment": "client",
