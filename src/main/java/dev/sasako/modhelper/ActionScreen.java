@@ -1,6 +1,6 @@
 package dev.sasako.modhelper;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -59,18 +59,18 @@ public class ActionScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         int color = Theme.color(config);
         g.fill(left - 2, top - 2, left + 318, top + panelHeight + 2, color);
         g.fill(left, top, left + 316, top + panelHeight, 0xF0181822);
         g.fill(left, top, left + 316, top + 22, color);
-        g.drawCenteredString(font, "Игрок: " + nick, width / 2, top + 7, 0xFFFFFFFF);
+        g.centeredText(font, "Игрок: " + nick, width / 2, top + 7, 0xFFFFFFFF);
         g.fill(left + 6, top + 26, left + 310, top + 34 + quote.size() * 10, 0xFF2A2A3A);
         g.fill(left + 6, top + 26, left + 9, top + 34 + quote.size() * 10, color);
         for (int i = 0; i < quote.size(); i++) {
-            g.drawString(font, quote.get(i), left + 14, top + 30 + i * 10, 0xFFFFFFFF);
+            g.text(font, quote.get(i), left + 14, top + 30 + i * 10, 0xFFFFFFFF);
         }
-        super.render(g, mouseX, mouseY, delta);
+        super.extractRenderState(g, mouseX, mouseY, delta);
     }
 
     @Override

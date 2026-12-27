@@ -1,6 +1,6 @@
 package dev.sasako.modhelper;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -59,7 +59,7 @@ public class RadialScreen extends Screen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         int color = Theme.color(config);
         long now = System.currentTimeMillis();
         int now_hovered = at(mouseX, mouseY);
@@ -74,9 +74,9 @@ public class RadialScreen extends Screen {
             int r = on ? R + 2 : R;
             circle(g, p[0], p[1], r, color);
             circle(g, p[0], p[1], r - 2, on ? color : 0xE0181822);
-            g.drawCenteredString(font, LABELS[items.get(n)], p[0], p[1] - 4, 0xFFFFFFFF);
+            g.centeredText(font, LABELS[items.get(n)], p[0], p[1] - 4, 0xFFFFFFFF);
         }
-        g.drawCenteredString(font, nick == null ? "нет игрока" : nick, cx, cy + 8, nick == null ? 0xFFAAAAAA : color);
+        g.centeredText(font, nick == null ? "нет игрока" : nick, cx, cy + 8, nick == null ? 0xFFAAAAAA : color);
 
         if (hovered >= 0 && config.hoverTimer && progress() >= 1) {
             double done = Math.min(1.0, (now - hoveredAt) / (double) config.hoverMs);
@@ -91,7 +91,7 @@ public class RadialScreen extends Screen {
         }
     }
 
-    private static void circle(GuiGraphics g, int x, int y, int r, int color) {
+    private static void circle(GuiGraphicsExtractor g, int x, int y, int r, int color) {
         for (int dy = -r; dy < r; dy++) {
             int w = (int) Math.sqrt(r * r - (dy + 0.5) * (dy + 0.5));
             g.fill(x - w, y + dy, x + w, y + dy + 1, color);
@@ -101,7 +101,7 @@ public class RadialScreen extends Screen {
     private void activate(int n) {
         hoveredAt = Long.MAX_VALUE; // не срабатывать повторно
         mod.action(IDS[items.get(n)]).run();
-        if (minecraft.screen == this) onClose();
+        if (minecraft.gui.screen() == this) onClose();
     }
 
     @Override

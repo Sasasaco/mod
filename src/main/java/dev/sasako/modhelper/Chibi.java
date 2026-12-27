@@ -2,7 +2,7 @@ package dev.sasako.modhelper;
 
 import dev.sasako.modhelper.mixin.ContainerAccessor;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
@@ -24,7 +24,7 @@ public final class Chibi {
     private static double pos = 0.2, target = 0.8;
     private static long moodUntil, last;
 
-    static void draw(GuiGraphics g, Config config, AbstractContainerScreen<?> screen, int mouseX) {
+    static void draw(GuiGraphicsExtractor g, Config config, AbstractContainerScreen<?> screen, int mouseX) {
         Minecraft client = Minecraft.getInstance();
         if (!config.chibi || client.player == null) return;
         ContainerAccessor box = (ContainerAccessor) screen;
@@ -78,11 +78,11 @@ public final class Chibi {
         hat(g, config.chibiHat, x, y + nod, p);
 
         if (!chase && mood == Mood.CARRY && !loot.isEmpty()) {
-            g.renderItem(loot, x + 5 * p - 8, Math.max(0, y - 16));
+            g.item(loot, x + 5 * p - 8, Math.max(0, y - 16));
         }
         if (!chase && mood == Mood.SLEEP) {
             int rise = (int) (now / 100 % 12);
-            g.drawString(client.font, "z", x + 11 * p, y - rise, 0xFFFFFFFF);
+            g.text(client.font, "z", x + 11 * p, y - rise, 0xFFFFFFFF);
         }
     }
 
@@ -100,12 +100,12 @@ public final class Chibi {
         }
     }
 
-    private static void part(GuiGraphics g, Identifier skin, int x, int y, int w, int h, int u, int v, int uw, int vh) {
+    private static void part(GuiGraphicsExtractor g, Identifier skin, int x, int y, int w, int h, int u, int v, int uw, int vh) {
         g.blit(RenderPipelines.GUI_TEXTURED, skin, x, y, u, v, w, h, uw, vh, 64, 64);
     }
 
     /** y = макушка */
-    private static void hat(GuiGraphics g, int type, int x, int y, int p) {
+    private static void hat(GuiGraphicsExtractor g, int type, int x, int y, int p) {
         switch (type) {
             case 1 -> {
                 g.fill(x + p, y - p, x + 9 * p, y + p, 0xFFFFD700);

@@ -32,7 +32,7 @@ public class SettingsScreen extends Screen {
         button(x + 160, y + 48, 40, () -> setVolume(10)).setMessage(Component.literal("+"));
         button(x, y + 80, 200, this::onClose).setMessage(Component.literal("Готово"));
         addRenderableWidget(Button.builder(Component.literal("Колесо и чибик..."),
-                b -> Minecraft.getInstance().setScreen(new CustomizeScreen(config))).bounds(x, y + 104, 200, 20).build());
+                b -> Minecraft.getInstance().gui.setScreen(new CustomizeScreen(config))).bounds(x, y + 104, 200, 20).build());
         refresh();
     }
 
