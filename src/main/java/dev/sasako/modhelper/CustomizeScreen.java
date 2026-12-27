@@ -22,8 +22,8 @@ public class CustomizeScreen extends Screen {
                 () -> config.wheelColor = (config.wheelColor + 1) % Theme.NAMES.length);
         option(left + 156, y, () -> "Размер колеса: " + config.wheelRadius,
                 () -> config.wheelRadius = config.wheelRadius >= 110 ? 80 : config.wheelRadius + 10);
-        option(left, y + 22, () -> "Выбор наведением: " + (config.hoverSelect ? "да" : "нет"),
-                () -> config.hoverSelect = !config.hoverSelect);
+        option(left, y + 22, () -> "Таймер наведения: " + (config.hoverTimer ? "да" : "нет"),
+                () -> config.hoverTimer = !config.hoverTimer);
         option(left + 156, y + 22, () -> "Держать: " + config.hoverMs / 1000.0 + " сек",
                 () -> config.hoverMs = config.hoverMs >= 1500 ? 400 : config.hoverMs + 100);
         option(left, y + 44, () -> "Чибик: " + (config.chibi ? "есть" : "нет"), () -> config.chibi = !config.chibi);
@@ -33,8 +33,8 @@ public class CustomizeScreen extends Screen {
                 () -> config.chibiHat = (config.chibiHat + 1) % Chibi.HATS.length);
 
         // какие кнопки показывать в колесе
-        for (int i = 0; i < RadialScreen.LABELS.length - 1; i++) {
-            String id = ModHelper.IDS[i], label = RadialScreen.LABELS[i];
+        for (int i = 0; i < RadialScreen.LABELS.length; i++) {
+            String id = RadialScreen.IDS[i], label = RadialScreen.LABELS[i];
             option(left + (i % 2) * 156, y + 92 + (i / 2) * 22,
                     () -> label + (config.hidden.contains(id) ? ": скрыто" : ": в колесе"),
                     () -> {

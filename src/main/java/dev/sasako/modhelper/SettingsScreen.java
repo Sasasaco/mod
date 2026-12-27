@@ -13,7 +13,7 @@ public class SettingsScreen extends Screen {
     private Button toggle, type, volume;
 
     public SettingsScreen(ModHelper mod, Config config) {
-        super(Component.literal("Опции"));
+        super(Component.literal("Настройки"));
         this.mod = mod;
         this.config = config;
     }
