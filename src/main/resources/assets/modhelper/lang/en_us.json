@@ -10,5 +10,6 @@
   "key.modhelper.menu": "Круговое меню",
   "key.modhelper.ban": "Бан 2h 2.5",
   "key.modhelper.guide": "Руководство",
-  "key.modhelper.settings": "Настройки мода"
+  "key.modhelper.settings": "Настройки мода",
+  "key.modhelper.hints": "Скрыть/показать подсказки команд"
 }

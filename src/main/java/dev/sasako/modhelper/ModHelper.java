@@ -7,7 +7,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import java.util.regex.Matcher;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -42,9 +42,10 @@ public class ModHelper implements ClientModInitializer {
     private static final Pattern SPEC = Pattern.compile("(?<![\\p{L}\\p{N}_])(спек|spec)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     static final String[] IDS = {"pin", "vanish", "kick", "tempmute", "tempwarn", "ban", "fly", "tp", "guide", "settings"};
-    private static final String[] CHAT_IDS = {"pin", "vanish", "kick", "tempmute", "tempwarn", "ban", "fly", "guide"};
+    private static final String[] CHAT_IDS = {"pin", "vanish", "kick", "tempmute", "tempwarn", "ban", "fly", "guide", "hints"};
     /** Кнопки над чатом: стрелки клавиатуры их пропускают (см. mixin/NoArrowFocus) */
     public static final Set<Object> NO_FOCUS = Collections.newSetFromMap(new WeakHashMap<>());
+    public static boolean hideHints;
     KeyMapping menuKey;
     private String clickedLine = "";
     /** Объявления о наказаниях: на них не звеним */
@@ -64,6 +65,7 @@ public class ModHelper implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         config = Config.load();
+        hideHints = !config.showHints;
         for (String w : config.words) {
             boolean prefix = w.endsWith("*");
             String body = Pattern.quote(prefix ? w.substring(0, w.length() - 1) : w);
@@ -89,15 +91,17 @@ public class ModHelper implements ClientModInitializer {
         add(category, "guide", GLFW.GLFW_KEY_UNKNOWN,
                 () -> Util.getPlatform().openUri(URI.create(config.guide)));
         add(category, "settings", GLFW.GLFW_KEY_O,
-                () -> Minecraft.getInstance().gui.setScreen(new SettingsScreen(this, config)));
+                () -> Minecraft.getInstance().setScreen(new SettingsScreen(this, config)));
 
-        menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        add(category, "hints", GLFW.GLFW_KEY_UNKNOWN, this::toggleHints);
+
+        menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.modhelper.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, category));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
-                if (client.player != null && client.gui.screen() == null) {
+                if (client.player != null && client.screen == null) {
                     String nick = client.crosshairPickEntity instanceof Player p ? p.getScoreboardName() : null;
-                    client.gui.setScreen(new RadialScreen(this, config, nick));
+                    client.setScreen(new RadialScreen(this, config, nick));
                 }
             }
             tickPin(client);
@@ -106,7 +110,7 @@ public class ModHelper implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             for (Action a : actions) {
                 while (a.key().consumeClick()) {
-                    if (client.player != null && client.gui.screen() == null) a.run().run();
+                    if (client.player != null && client.screen == null) a.run().run();
                 }
             }
         });
@@ -114,8 +118,19 @@ public class ModHelper implements ClientModInitializer {
         // Кнопки над строкой чата
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (screen instanceof AbstractContainerScreen<?>) {
-                ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, delta) ->
-                        Chibi.draw(graphics, config, (AbstractContainerScreen<?>) screen, mouseX));
+                ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, delta) ->
+                        Chibi.draw(graphics, config, (AbstractContainerScreen<?>) screen, mouseX, mouseY));
+                boolean[] taken = {false};
+                ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
+                    taken[0] = Chibi.click(config, (AbstractContainerScreen<?>) screen, click.x(), click.y(), click.button());
+                    return !taken[0];
+                });
+                // отпускание тоже забираем, иначе предмет с курсора может выпасть на землю
+                ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
+                    boolean mine = taken[0];
+                    taken[0] = false;
+                    return !mine;
+                });
             }
             if (!(screen instanceof ChatScreen)) return;
             addButtons(screen, width, height);
@@ -123,7 +138,7 @@ public class ModHelper implements ClientModInitializer {
                 if (click.button() != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return true;
                 String nick = nickAt(click.x(), click.y(), height);
                 if (nick == null) return true;
-                client.gui.setScreen(new ActionScreen(this, config, nick, clickedLine));
+                client.setScreen(new ActionScreen(this, config, nick, clickedLine));
                 return false;
             });
         });
@@ -145,7 +160,7 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private void add(KeyMapping.Category category, String name, int code, Runnable run) {
-        KeyMapping key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        KeyMapping key = KeyBindingHelper.registerKeyBinding(new KeyMapping(
                 "key.modhelper." + name, InputConstants.Type.KEYSYM, code, category));
         actions.add(new Action(key, run));
     }
@@ -160,7 +175,7 @@ public class ModHelper implements ClientModInitializer {
         client.player.connection.sendChat(config.remind1);
         pendingPin = config.remind2;
         pinTicks = config.pinDelaySeconds * 20;
-        client.gui.setScreen(null);
+        client.setScreen(null);
     }
 
     private void tickPin(Minecraft client) {
@@ -176,6 +191,7 @@ public class ModHelper implements ClientModInitializer {
     /** test = проиграть даже при выключенном звуке (кнопка «Проверить») */
     void playDing(boolean test) {
         if (!config.soundOn && !test) return;
+        if (config.soundType == 4 && CustomSound.play(config.soundVolume)) return;
         SoundEvent sound = switch (config.soundType) {
             case 1 -> SoundEvents.NOTE_BLOCK_BELL.value();
             case 2 -> SoundEvents.NOTE_BLOCK_PLING.value();
@@ -186,6 +202,23 @@ public class ModHelper implements ClientModInitializer {
                 SimpleSoundInstance.forUI(sound, 1.0f, config.soundVolume / 100f));
     }
 
+    /** Скрыть или показать список подсказок команд в чате */
+    private void toggleHints() {
+        Minecraft client = Minecraft.getInstance();
+        config.showHints = !config.showHints;
+        config.save();
+        hideHints = !config.showHints;
+        Screen screen = client.screen;
+        if (screen instanceof ChatScreen) { // открываем чат заново с тем же текстом
+            for (AbstractWidget widget : Screens.getButtons(screen)) {
+                if (widget instanceof EditBox box) {
+                    prefill(box.getValue());
+                    return;
+                }
+            }
+        }
+    }
+
     Runnable action(String name) {
         for (Action a : actions) {
             if (a.key().getName().equals("key.modhelper." + name)) return a.run();
@@ -194,38 +227,38 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private void addButtons(Screen screen, int width, int height) {
-        String[] labels = {"Закреп", "Ваниш", "Кик", "Мут", "Варн", "Бан", "Флай", "Гайд"};
+        String[] labels = {"Закреп", "Ваниш", "Кик", "Мут", "Варн", "Бан", "Флай", "Гайд", "Подск"};
         int w = Math.min(60, (width - 4) / labels.length - 2);
         for (int i = 0; i < labels.length; i++) {
             Runnable run = action(CHAT_IDS[i]);
             Button button = Button.builder(Component.literal(labels[i]), b -> {
                         run.run();
                         // возвращаем курсор в строку чата, чтобы Enter не нажимал кнопку
-                        for (AbstractWidget widget : Screens.getWidgets(screen)) {
+                        for (AbstractWidget widget : Screens.getButtons(screen)) {
                             if (widget instanceof EditBox box) screen.setFocused(box);
                         }
                     })
                     .bounds(2 + i * (w + 2), height - 30, w, 14)
                     .build();
             NO_FOCUS.add(button);
-            Screens.getWidgets(screen).add(button);
+            Screens.getButtons(screen).add(button);
         }
     }
 
     void send(String command) {
         Minecraft client = Minecraft.getInstance();
         client.player.connection.sendCommand(command.startsWith("/") ? command.substring(1) : command);
-        client.gui.setScreen(null);
+        client.setScreen(null);
     }
 
     void prefill(String text) {
-        Minecraft.getInstance().gui.setScreen(new PrefillChat(text, text.length()));
+        Minecraft.getInstance().setScreen(new PrefillChat(text, text.length()));
     }
 
     /** Ник онлайн-игрока в той строке чата, по которой кликнули */
     private String nickAt(double x, double y, int height) {
         Minecraft client = Minecraft.getInstance();
-        ChatAccessor chat = (ChatAccessor) client.gui.hud.getChat();
+        ChatAccessor chat = (ChatAccessor) client.gui.getChat();
         double scale = client.options.chatScale().get();
         int lineHeight = (int) (9.0 * (client.options.chatLineSpacing().get() + 1.0));
         double fromBottom = height - 40 - y;
@@ -258,7 +291,7 @@ public class ModHelper implements ClientModInitializer {
     private String typedNick(Screen screen) {
         if (screen instanceof RadialScreen radial) return radial.nick;
         if (screen instanceof ChatScreen) {
-            for (AbstractWidget widget : Screens.getWidgets(screen)) {
+            for (AbstractWidget widget : Screens.getButtons(screen)) {
                 if (widget instanceof EditBox box && box.getValue().trim().matches("[A-Za-z0-9_]{3,16}")) {
                     return box.getValue().trim();
                 }
@@ -268,13 +301,13 @@ public class ModHelper implements ClientModInitializer {
     }
 
     /** {nick} берётся из игрока под прицелом, иначе курсор встаёт на место ника */
-    private void open(String template) {
+    void open(String template) {
         Minecraft client = Minecraft.getInstance();
         String text = template;
         int cursor = text.length();
         int at = text.indexOf("{nick}");
         if (at >= 0) {
-            String nick = typedNick(client.gui.screen());
+            String nick = typedNick(client.screen);
             if (nick == null && client.crosshairPickEntity instanceof Player target) {
                 nick = target.getScoreboardName();
             }
@@ -286,7 +319,7 @@ public class ModHelper implements ClientModInitializer {
                 cursor = at;
             }
         }
-        client.gui.setScreen(new PrefillChat(text, cursor));
+        client.setScreen(new PrefillChat(text, cursor));
     }
 
     private void check(String full) {
@@ -314,7 +347,7 @@ public class ModHelper implements ClientModInitializer {
         if (SPEC.matcher(text).find()) {
             lastDing = now;
             Minecraft client = Minecraft.getInstance();
-            SystemToast.add(client.gui.toastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+            SystemToast.add(client.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                     Component.literal("Просят спек"), Component.literal(full));
                 playDing(false);
             return;
@@ -322,7 +355,7 @@ public class ModHelper implements ClientModInitializer {
         for (Pattern p : patterns) {
             if (p.matcher(text).find()) {
                 lastDing = now;
-                SystemToast.add(Minecraft.getInstance().gui.toastManager(),
+                SystemToast.add(Minecraft.getInstance().getToastManager(),
                         SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                         Component.literal("Упоминание"), Component.literal(full));
                 playDing(false);
