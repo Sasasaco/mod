@@ -33,6 +33,18 @@ public class Config {
 
     public record Custom(String id, String name, String command, boolean sendNow) {}
 
+    public boolean popups = true;
+    public int popupColor = 0;
+    public boolean popupLeft = false;
+    public int popupSeconds = 4;
+    public boolean joinAlert = true;
+    public java.util.List<String> badNicks = new java.util.ArrayList<>(java.util.List.of("1488", "svo"));
+    public boolean hidePunish = false;
+    public java.util.List<Extra> extra = new java.util.ArrayList<>();
+    public String friendNick = "";
+
+    public record Extra(String word, String title) {}
+
     public int pinDelaySeconds = 3;
     public String vanish = "vanish";
     public String kick = "/kick {nick} Смените ник !!!";

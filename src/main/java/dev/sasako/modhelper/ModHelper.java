@@ -20,7 +20,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
@@ -115,19 +115,28 @@ public class ModHelper implements ClientModInitializer {
             }
         });
 
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("modhelper", "popups"),
+                (graphics, tick) -> Popups.draw(graphics, config));
+        ClientTickEvents.END_CLIENT_TICK.register(this::watchNicks);
+        // по желанию прячем объявления о наказаниях из чата
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) ->
+                overlay || !config.hidePunish || !PUNISH.matcher(message.getString()).find());
+
         // Кнопки над строкой чата
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (screen instanceof AbstractContainerScreen<?>) {
                 ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, delta) ->
                         Chibi.draw(graphics, config, (AbstractContainerScreen<?>) screen, mouseX, mouseY));
+                Chibi.reset();
                 boolean[] taken = {false};
                 ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
-                    taken[0] = Chibi.click(config, (AbstractContainerScreen<?>) screen, click.x(), click.y(), click.button());
+                    taken[0] = Chibi.press(config, click.x(), click.y(), click.button());
                     return !taken[0];
                 });
                 // отпускание тоже забираем, иначе предмет с курсора может выпасть на землю
                 ScreenMouseEvents.allowMouseRelease(screen).register((s, click) -> {
                     boolean mine = taken[0];
+                    if (mine) Chibi.release(config, (AbstractContainerScreen<?>) screen);
                     taken[0] = false;
                     return !mine;
                 });
@@ -157,6 +166,32 @@ public class ModHelper implements ClientModInitializer {
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             if (!overlay) check(message.getString());
         });
+    }
+
+    private final Set<String> seenNicks = new java.util.HashSet<>();
+    private int nickTicks;
+
+    /** Раз в секунду ищем среди зашедших ники с 1488 или svo */
+    private void watchNicks(Minecraft client) {
+        if (client.getConnection() == null) {
+            seenNicks.clear();
+            return;
+        }
+        if (++nickTicks < 20) return;
+        nickTicks = 0;
+        Set<String> online = new java.util.HashSet<>();
+        for (PlayerInfo info : client.getConnection().getOnlinePlayers()) {
+            String name = info.getProfile().name();
+            online.add(name);
+            if (!config.joinAlert || seenNicks.contains(name)) continue;
+            String lower = name.toLowerCase();
+            if (config.badNicks.stream().anyMatch(bad -> lower.contains(bad.toLowerCase()))) {
+                Popups.add(config, "Подозрительный ник зашёл", name);
+                playDing(false);
+            }
+        }
+        seenNicks.clear();
+        seenNicks.addAll(online);
     }
 
     private void add(KeyMapping.Category category, String name, int code, Runnable run) {
@@ -347,17 +382,22 @@ public class ModHelper implements ClientModInitializer {
         if (SPEC.matcher(text).find()) {
             lastDing = now;
             Minecraft client = Minecraft.getInstance();
-            SystemToast.add(client.getToastManager(), SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-                    Component.literal("Просят спек"), Component.literal(full));
+            Popups.add(config, "Просят спек", full);
                 playDing(false);
             return;
+        }
+        for (Config.Extra e : config.extra) {
+            if (text.toLowerCase().contains(e.word().toLowerCase())) {
+                lastDing = now;
+                Popups.add(config, e.title(), full);
+                playDing(false);
+                return;
+            }
         }
         for (Pattern p : patterns) {
             if (p.matcher(text).find()) {
                 lastDing = now;
-                SystemToast.add(Minecraft.getInstance().getToastManager(),
-                        SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-                        Component.literal("Упоминание"), Component.literal(full));
+                Popups.add(config, "Упоминание", full);
                 playDing(false);
                 return;
             }

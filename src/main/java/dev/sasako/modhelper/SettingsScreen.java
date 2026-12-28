@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Настройки мода. Свой звук: перетащи .wav прямо в это окно */
 public class SettingsScreen extends Screen {
-    private static final String[] SOUNDS = {"Опыт", "Колокольчик", "Пинг", "Новый уровень", "Свой (.wav)"};
+    private static final String[] SOUNDS = {"Опыт", "Колокольчик", "Пинг", "Новый уровень", "Свой"};
     private final ModHelper mod;
     private final Config config;
     private Button toggle, type, volume, importHint;
@@ -34,10 +34,12 @@ public class SettingsScreen extends Screen {
         volume = button(x + 44, y + 48, 112, () -> mod.playDing(true));
         button(x + 160, y + 48, 40, () -> setVolume(10)).setMessage(Component.literal("+"));
         importHint = button(x, y + 72, 200, () -> { });
-        importHint.setMessage(Component.literal("Свой звук: перетащи сюда .wav"));
+        importHint.setMessage(Component.literal("Свой звук: перетащи .mp3 или .wav"));
         addRenderableWidget(Button.builder(Component.literal("Колесо и чибик..."),
                 b -> Minecraft.getInstance().setScreen(new CustomizeScreen(mod, config))).bounds(x, y + 104, 200, 20).build());
-        button(x, y + 128, 200, this::onClose).setMessage(Component.literal("Готово"));
+        addRenderableWidget(Button.builder(Component.literal("Уведомления..."),
+                b -> Minecraft.getInstance().setScreen(new NotifyScreen(mod, config))).bounds(x, y + 128, 200, 20).build());
+        button(x, y + 152, 200, this::onClose).setMessage(Component.literal("Готово"));
         refresh();
     }
 
@@ -50,7 +52,7 @@ public class SettingsScreen extends Screen {
             config.save();
             mod.playDing(true);
         }
-        importHint.setMessage(Component.literal(ok ? "Звук загружен" : "Нужен обычный файл .wav"));
+        importHint.setMessage(Component.literal(ok ? "Звук загружен" : "Не вышло: нужен .mp3 или .wav"));
         refresh();
     }
 

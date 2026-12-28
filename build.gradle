@@ -1,10 +1,13 @@
 plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.14-SNAPSHOT'
 }
-version = '3.0.0'
+version = '3.1.0'
 group = 'dev.sasako'
 
+repositories { mavenCentral() }
+
 dependencies {
+    include(implementation('javazoom:jlayer:1.0.1'))
     minecraft 'com.mojang:minecraft:1.21.11'
     mappings loom.officialMojangMappings()
     modImplementation 'net.fabricmc:fabric-loader:0.18.1'

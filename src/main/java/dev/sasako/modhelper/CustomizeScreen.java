@@ -35,7 +35,9 @@ public class CustomizeScreen extends Screen {
                 () -> config.chibiSize = config.chibiSize % 4 + 1);
         option(left + 156, y + 70, () -> "Наряд: " + Chibi.HATS[Math.floorMod(config.chibiHat, Chibi.HATS.length)],
                 () -> config.chibiHat = (config.chibiHat + 1) % Chibi.HATS.length);
-        option(left + 78, y + 100, () -> "Готово", this::onClose);
+        addRenderableWidget(Button.builder(Component.literal("Картонный друг..."),
+                b -> Minecraft.getInstance().setScreen(new FriendScreen(mod, config))).bounds(left, y + 100, 154, 20).build());
+        option(left + 156, y + 100, () -> "Готово", this::onClose);
     }
 
     private void option(int x, int y, Supplier<String> label, Runnable change) {
