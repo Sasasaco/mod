@@ -2,62 +2,98 @@ package dev.sasako.modhelper;
 
 import dev.sasako.modhelper.mixin.ContainerAccessor;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.resources.DefaultPlayerSkin;
-import net.minecraft.world.entity.player.PlayerModelType;
-import net.minecraft.world.entity.player.PlayerSkin;
-import net.minecraft.world.item.Items;
-import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import org.joml.Matrix3x2f;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
- * Объёмный чибик с твоим скином. Грани кубиков рисуются по отдельности.
- * Всё, что он «крадёт» и получает, только картинка: настоящие предметы не двигаются.
+ * Чибики: ты и твои друзья. Всё, что они берут и перекладывают, только картинка:
+ * настоящие предметы не двигаются и на сервер ничего не отправляется.
  */
 public final class Chibi {
     static final String[] HATS = {"без шапки", "корона", "колпак", "шапка Санты", "ушки"};
+    static final String[] SHIRTS = {"свой скин", "красная", "синяя", "зелёная", "жёлтая", "чёрная", "розовая"};
+    static final String[] SCARFS = {"без шарфа", "красный", "голубой", "жёлтый"};
+    static final String[] CHARACTERS = {"по нику", "Весельчак", "Соня", "Обжора", "Воришка", "Непоседа", "Болтун"};
+    private static final int[] SHIRT_COLORS = {0, 0xFFD62828, 0xFF2563EB, 0xFF16A34A, 0xFFFACC15, 0xFF222222, 0xFFEC4899};
+    private static final int[] SCARF_COLORS = {0, 0xFFE11D48, 0xFF38BDF8, 0xFFFBBF24};
 
-    private enum Mood { IDLE, WALK, CLIMB, SIT, SLEEP, WAVE, JUMP, DANCE, STEAL, CARRY, HURT, HAPPY, EAT, HOLD }
+    private enum Mood { IDLE, WALK, CLIMB, SIT, SLEEP, WAVE, JUMP, DANCE, FLIP, STEAL, EAT, SHUFFLE, CHASE, TALK,
+        HURT, HAPPY, HOLD, FLY, DIZZY }
+
+    private enum Scene { NONE, ROUND, SNOWMAN, CAMPFIRE }
 
     private static final Random RANDOM = new Random();
-    private static final Chibi ME = new Chibi(false), FRIEND = new Chibi(true);
+    private static final Map<Config.Buddy, Chibi> ACTORS = new IdentityHashMap<>();
     private static Chibi drag;
     private static double pressX, pressY;
     private static boolean moved;
     private static int pressButton;
+    private static Scene scene = Scene.NONE;
+    private static long sceneStart, sceneUntil, nextScene;
+    private static double tilt, tiltX, tiltY;
 
-    private final boolean friend;
+    private final Config.Buddy look;
     private Mood mood = Mood.IDLE;
     private ItemStack item = ItemStack.EMPTY;
-    private Slot stolen;
-    private double x = -1, y, tx, ty;
-    private long moodUntil, last, lastHit, lastPet;
+    private Slot from, to;
+    private Chibi partner;
+    private int stage;
+    private double x = -1, y, tx, ty, vx, vy, spin;
+    private long moodStart, moodUntil, last, lastHit, lastPet;
     private int hits, pets;
     private String skinOwner = "";
-    private PlayerSkin friendSkin;
+    private PlayerSkin cachedSkin;
 
-    private Chibi(boolean friend) {
-        this.friend = friend;
+    private Chibi(Config.Buddy look) {
+        this.look = look;
     }
 
     static void reset() {
         drag = null;
-        ME.stolen = null;
-        ME.moodUntil = 0;
+        scene = Scene.NONE;
+        for (Chibi c : ACTORS.values()) {
+            c.from = c.to = null;
+            c.moodUntil = 0;
+        }
+    }
+
+    /** Характер: выбранный в гардеробе или вычисленный из ника */
+    static int character(Config.Buddy b) {
+        if (b.character > 0) return b.character;
+        String name = b.nick.isBlank() ? Minecraft.getInstance().getUser().getName() : b.nick;
+        return 1 + Math.floorMod(name.toLowerCase().hashCode(), CHARACTERS.length - 1);
+    }
+
+    private static List<Chibi> actors(Config config) {
+        List<Chibi> list = new ArrayList<>();
+        list.add(ACTORS.computeIfAbsent(config.me, Chibi::new));
+        for (Config.Buddy b : config.buddies) list.add(ACTORS.computeIfAbsent(b, Chibi::new));
+        ACTORS.keySet().removeIf(b -> b != config.me && !config.buddies.contains(b));
+        return list;
     }
 
     // ---------- мышь ----------
@@ -66,22 +102,30 @@ public final class Chibi {
         return Math.abs(mx - x) <= 7 * s && my <= y && my >= y - 21 * s;
     }
 
-    /** true = нажатие досталось чибику и до инвентаря не доходит */
     static boolean press(Config config, double mx, double my, int button) {
         if (!config.chibi) return false;
-        Chibi hit = ME.over(mx, my, config.chibiSize) ? ME
-                : !config.friendNick.isBlank() && FRIEND.over(mx, my, config.chibiSize) ? FRIEND : null;
+        Chibi hit = null;
+        for (Chibi c : actors(config)) {
+            if (c.over(mx, my, config.chibiSize) && (hit == null || c.y > hit.y)) hit = c;
+        }
         if (hit == null) return false;
         drag = hit;
         pressX = mx;
         pressY = my;
         pressButton = button;
         moved = false;
+        hit.vx = hit.vy = 0;
         return true;
     }
 
     static void release(Config config, AbstractContainerScreen<?> screen) {
-        if (drag != null && !moved) drag.touch(config, screen, pressX, pressButton);
+        if (drag != null) {
+            if (!moved) {
+                drag.touch(config, screen, pressX);
+            } else { // бросок по инерции
+                drag.set(Mood.FLY, 6000);
+            }
+        }
         drag = null;
     }
 
@@ -89,23 +133,28 @@ public final class Chibi {
 
     private void set(Mood next, long millis) {
         mood = next;
-        moodUntil = System.currentTimeMillis() + millis;
-        if (next != Mood.STEAL && next != Mood.CARRY) stolen = null;
+        moodStart = System.currentTimeMillis();
+        moodUntil = moodStart + millis;
+        stage = 0;
+        from = to = null;
+        partner = null;
     }
 
-    private void touch(Config config, AbstractContainerScreen<?> screen, double mx, int button) {
+    private void touch(Config config, AbstractContainerScreen<?> screen, double mx) {
         long now = System.currentTimeMillis();
         ItemStack held = screen.getMenu().getCarried();
         if (!held.isEmpty()) {
-            item = held.copy();
+            ItemStack copy = held.copy();
             set(held.has(DataComponents.FOOD) ? Mood.EAT : Mood.HOLD, 4000);
-        } else if (button == 0) {
+            item = copy;
+            stage = 1;
+        } else if (pressButton == 0) {
             hits = now - lastHit < 3000 ? hits + 1 : 1;
             lastHit = now;
             item = ItemStack.EMPTY;
             x += mx < x ? 8 : -8;
             set(Mood.HURT, 1200);
-            if (hits >= 4 && !friend) {
+            if (hits >= 4) {
                 set(Mood.WALK, 3000);
                 tx = x < screen.width / 2.0 ? screen.width - 10 * config.chibiSize : 10 * config.chibiSize;
                 ty = screen.height - 4;
@@ -113,46 +162,125 @@ public final class Chibi {
         } else {
             pets = now - lastPet < 3000 ? pets + 1 : 1;
             lastPet = now;
-            set(pets >= 4 && !friend ? Mood.DANCE : Mood.HAPPY, pets >= 4 ? 3500 : 1500);
+            set(pets >= 4 ? Mood.DANCE : Mood.HAPPY, pets >= 4 ? 3500 : 1500);
         }
     }
 
-    private void next(AbstractContainerScreen<?> screen, int s) {
-        item = ItemStack.EMPTY;
-        if (friend) { // друг только отдыхает и ест
-            Mood[] rest = {Mood.IDLE, Mood.SIT, Mood.SLEEP, Mood.EAT};
-            set(rest[RANDOM.nextInt(rest.length)], 5000 + RANDOM.nextInt(5000));
-            if (mood == Mood.EAT) item = new ItemStack(Items.BREAD);
-            return;
+    private static Slot pickSlot(AbstractContainerScreen<?> screen, Predicate<Slot> wanted) {
+        List<Slot> list = new ArrayList<>();
+        for (Slot slot : screen.getMenu().slots) {
+            if (wanted.test(slot)) list.add(slot);
         }
-        Mood[] calm = {Mood.IDLE, Mood.WALK, Mood.CLIMB, Mood.CLIMB, Mood.SIT, Mood.SLEEP, Mood.WAVE,
-                Mood.JUMP, Mood.DANCE, Mood.STEAL};
-        set(calm[RANDOM.nextInt(calm.length)], 3000 + RANDOM.nextInt(3000));
+        return list.isEmpty() ? null : list.get(RANDOM.nextInt(list.size()));
+    }
+
+    private void next(Config config, AbstractContainerScreen<?> screen, List<Chibi> all) {
+        int s = config.chibiSize;
+        List<Mood> pool = new ArrayList<>(List.of(Mood.IDLE, Mood.WALK, Mood.WALK, Mood.CLIMB, Mood.SIT, Mood.SLEEP,
+                Mood.WAVE, Mood.JUMP, Mood.DANCE, Mood.FLIP, Mood.STEAL, Mood.EAT, Mood.SHUFFLE, Mood.CHASE, Mood.TALK));
+        Mood[] favourite = {Mood.DANCE, Mood.SLEEP, Mood.EAT, Mood.STEAL, Mood.FLIP, Mood.TALK};
+        for (int i = 0; i < 6; i++) pool.add(favourite[character(look) - 1]);
+
+        item = ItemStack.EMPTY;
+        set(pool.get(RANDOM.nextInt(pool.size())), 3000 + RANDOM.nextInt(3000));
         tx = 8 * s + RANDOM.nextInt(Math.max(1, screen.width - 16 * s));
         ty = 22 * s + RANDOM.nextInt(Math.max(1, screen.height - 24 * s));
-        if (mood == Mood.CLIMB) { // выбираем кнопку или крышку инвентаря
-            ContainerAccessor box = (ContainerAccessor) screen;
-            List<int[]> spots = new ArrayList<>();
-            spots.add(new int[]{box.modhelper$left() + RANDOM.nextInt(Math.max(1, box.modhelper$width())), box.modhelper$top()});
-            for (AbstractWidget w : Screens.getButtons(screen)) {
-                if (w.visible) spots.add(new int[]{w.getX() + w.getWidth() / 2, w.getY()});
+        ContainerAccessor box = (ContainerAccessor) screen;
+        switch (mood) {
+            case CLIMB -> {
+                List<int[]> spots = new ArrayList<>();
+                spots.add(new int[]{box.modhelper$left() + RANDOM.nextInt(Math.max(1, box.modhelper$width())), box.modhelper$top()});
+                for (AbstractWidget w : Screens.getButtons(screen)) {
+                    if (w.visible) spots.add(new int[]{w.getX() + w.getWidth() / 2, w.getY()});
+                }
+                int[] spot = spots.get(RANDOM.nextInt(spots.size()));
+                tx = spot[0];
+                ty = spot[1];
+                moodUntil += 6000;
             }
-            int[] spot = spots.get(RANDOM.nextInt(spots.size()));
-            tx = spot[0];
-            ty = spot[1];
-            moodUntil += 6000;
+            case STEAL, SHUFFLE -> {
+                from = pickSlot(screen, Slot::hasItem);
+                to = mood == Mood.SHUFFLE ? pickSlot(screen, slot -> !slot.hasItem()) : null;
+                if (from == null || (mood == Mood.SHUFFLE && to == null)) set(Mood.WALK, 3000);
+                else moodUntil += 7000;
+            }
+            case EAT -> {
+                from = pickSlot(screen, slot -> slot.hasItem() && slot.getItem().has(DataComponents.FOOD));
+                if (from == null) set(Mood.SIT, 3000);
+                else moodUntil += 5000;
+            }
+            case TALK -> {
+                if (all.size() < 2) {
+                    set(Mood.WAVE, 2500);
+                } else {
+                    Chibi other = all.get(RANDOM.nextInt(all.size()));
+                    if (other == this) other = all.get((all.indexOf(this) + 1) % all.size());
+                    partner = other;
+                    moodUntil += 5000;
+                }
+            }
+            default -> { }
         }
-        if (mood == Mood.STEAL) {
-            List<Slot> full = new ArrayList<>();
-            for (Slot slot : screen.getMenu().slots) {
-                if (slot.hasItem()) full.add(slot);
+    }
+
+    // ---------- общие сценки ----------
+
+    private static boolean has(Predicate<ItemStack> wanted) {
+        var inventory = Minecraft.getInstance().player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            ItemStack stack = inventory.getItem(i);
+            if (!stack.isEmpty() && wanted.test(stack)) return true;
+        }
+        return false;
+    }
+
+    /** Хоровод только с 20 декабря по 8 января */
+    private static boolean holidays() {
+        LocalDate today = LocalDate.now();
+        return (today.getMonthValue() == 12 && today.getDayOfMonth() >= 20)
+                || (today.getMonthValue() == 1 && today.getDayOfMonth() <= 8);
+    }
+
+    private static void chooseScene(int count, long now) {
+        if (now < sceneUntil) return;
+        scene = Scene.NONE;
+        if (now < nextScene) return;
+        List<Scene> possible = new ArrayList<>();
+        if (count >= 2 && holidays() && has(st -> st.is(ItemTags.SAPLINGS))) possible.add(Scene.ROUND);
+        if (has(st -> st.is(Items.SNOW_BLOCK)) && has(st -> st.is(Items.PUMPKIN) || st.is(Items.CARVED_PUMPKIN))) {
+            possible.add(Scene.SNOWMAN);
+        }
+        if (count >= 2 && has(st -> st.is(Items.CAMPFIRE))) possible.add(Scene.CAMPFIRE);
+        nextScene = now + 25000;
+        if (possible.isEmpty()) return;
+        scene = possible.get(RANDOM.nextInt(possible.size()));
+        sceneStart = now;
+        sceneUntil = now + 12000;
+    }
+
+    private static void drawScene(GuiGraphics g, int cx, int cy, int s, long now) {
+        if (scene == Scene.ROUND) { // ёлочка в середине
+            g.fill(cx - s, cy - 4 * s, cx + s, cy, 0xFF7F5539);
+            for (int tier = 0; tier < 3; tier++) {
+                for (int row = 0; row < 6 * s; row++) {
+                    int half = row * (7 - tier) / 6;
+                    int top = cy - (18 - tier * 0) * s + tier * 4 * s;
+                    g.fill(cx - half, top + row, cx + half, top + row + 1, 0xFF15803D);
+                }
             }
-            if (full.isEmpty()) {
-                set(Mood.WALK, 3000);
-            } else {
-                stolen = full.get(RANDOM.nextInt(full.size()));
-                moodUntil += 4000;
+            for (int i = 0; i < 6; i++) {
+                int color = (now / 300 + i) % 2 == 0 ? 0xFFFACC15 : 0xFFEF4444;
+                int lx = cx + (i % 2 == 0 ? -1 : 1) * (1 + i / 2) * s;
+                int ly = cy - (14 - i * 2) * s;
+                g.fill(lx, ly, lx + s, ly + s, color);
             }
+        } else if (scene == Scene.SNOWMAN) { // растёт по частям
+            long age = now - sceneStart;
+            if (age > 1500) Theme.circle(g, cx, cy - 6 * s, 6 * s, 0xFFF1F5F9);
+            if (age > 3500) Theme.circle(g, cx, cy - 14 * s, 4 * s, 0xFFFFFFFF);
+            if (age > 5500) g.renderItem(new ItemStack(Items.CARVED_PUMPKIN), cx - 8, cy - 22 * s - 4);
+        } else if (scene == Scene.CAMPFIRE) {
+            g.renderItem(new ItemStack(Items.CAMPFIRE), cx - 8, cy - 16);
         }
     }
 
@@ -163,173 +291,319 @@ public final class Chibi {
 
     static void draw(GuiGraphics g, Config config, AbstractContainerScreen<?> screen, int mouseX, int mouseY) {
         if (!config.chibi || Minecraft.getInstance().player == null) return;
-        if (!config.friendNick.isBlank()) FRIEND.render(g, config, screen, mouseX, mouseY);
-        ME.render(g, config, screen, mouseX, mouseY);
-    }
-
-    private PlayerSkin skinOf(Config config) {
-        Minecraft client = Minecraft.getInstance();
-        if (!friend) return client.player.getSkin();
-        String nick = config.friendNick;
-        PlayerInfo info = client.getConnection() == null ? null : client.getConnection().getPlayerInfo(nick);
-        if (info != null) {
-            friendSkin = info.getSkin();
-            skinOwner = nick;
-        } else if (friendSkin == null || !skinOwner.equals(nick)) {
-            friendSkin = DefaultPlayerSkin.get(new UUID(0, nick.hashCode()));
-            skinOwner = nick;
-        }
-        return friendSkin;
-    }
-
-    private void render(GuiGraphics g, Config config, AbstractContainerScreen<?> screen, int mouseX, int mouseY) {
-        Minecraft client = Minecraft.getInstance();
-        ContainerAccessor box = (ContainerAccessor) screen;
+        List<Chibi> all = actors(config);
         int s = config.chibiSize;
         long now = System.currentTimeMillis();
-        double dt = Math.min(100, now - last) / 1000.0;
+        chooseScene(all.size(), now);
+        int cx = screen.width / 2, cy = screen.height - 6;
+
+        for (int i = 0; i < all.size(); i++) all.get(i).update(config, screen, all, i, mouseX, mouseY, now);
+        List<Chibi> order = new ArrayList<>(all);
+        order.sort(Comparator.comparingDouble(c -> c.y));
+        boolean sceneDrawn = scene == Scene.NONE;
+        for (Chibi c : order) {
+            if (!sceneDrawn && c.y >= cy) {
+                drawScene(g, cx, cy, s, now);
+                sceneDrawn = true;
+            }
+            c.render(g, config, screen, mouseX, now);
+        }
+        if (!sceneDrawn) drawScene(g, cx, cy, s, now);
+    }
+
+    private boolean walk(double gx, double gy, double speed, double dt) {
+        double dx = gx - x, dy = gy - y, dist = Math.hypot(dx, dy);
+        if (dist <= 2) return true;
+        double step = Math.min(dist, speed * dt);
+        x += dx / dist * step;
+        y += dy / dist * step;
+        vx = dx / dist * speed;
+        vy = dy / dist * speed;
+        return false;
+    }
+
+    private void update(Config config, AbstractContainerScreen<?> screen, List<Chibi> all, int index,
+                        int mouseX, int mouseY, long now) {
+        int s = config.chibiSize;
+        ContainerAccessor box = (ContainerAccessor) screen;
+        double dt = Math.min(50, now - last) / 1000.0;
         last = now;
         if (x < 0) {
-            x = friend ? 12 * s : screen.width / 2.0;
+            x = 12 * s + RANDOM.nextInt(Math.max(1, screen.width - 24 * s));
             y = screen.height - 4;
         }
-        boolean dragged = drag == this;
-        if (dragged && Math.hypot(mouseX - pressX, mouseY - pressY) > 4) moved = true;
-        dragged = dragged && moved;
-        if (dragged) {
-            x = mouseX;
-            y = mouseY + 12 * s;
-            set(Mood.IDLE, 2500);
-        } else if (now > moodUntil) {
-            next(screen, s);
-        }
 
-        boolean chase = !friend && !dragged && !screen.getMenu().getCarried().isEmpty()
-                && mood != Mood.EAT && mood != Mood.HOLD && !over(mouseX, mouseY, s);
-        double goalX = tx, goalY = ty;
-        if (chase) {
-            goalX = mouseX - 10 * s;
-            goalY = mouseY + 16 * s;
-        } else if (stolen != null && mood == Mood.STEAL) {
-            goalX = box.modhelper$left() + stolen.x + 8;
-            goalY = box.modhelper$top() + stolen.y + 16 + 6 * s;
-        }
-
-        double dx = goalX - x, dy = goalY - y, dist = Math.hypot(dx, dy);
-        boolean moving = !dragged && (chase || mood == Mood.WALK || mood == Mood.CLIMB || mood == Mood.STEAL
-                || mood == Mood.CARRY) && dist > 2;
-        boolean climbing = false;
-        if (moving && mood == Mood.CLIMB && !chase) { // сначала подходит, потом лезет
-            if (Math.abs(dx) > 2) {
-                x += Math.signum(dx) * Math.min(Math.abs(dx), 55 * dt);
-            } else {
-                climbing = true;
-                y += Math.signum(dy) * Math.min(Math.abs(dy), 30 * dt);
-                if (Math.abs(goalY - y) < 1) set(Mood.SIT, 4000);
+        if (drag == this) {
+            if (Math.hypot(mouseX - pressX, mouseY - pressY) > 4) moved = true;
+            if (moved) {
+                double nx = mouseX, ny = mouseY + 20 * s;
+                if (dt > 0) { // запоминаем скорость руки для раскачивания и броска
+                    vx = vx * 0.7 + (nx - x) / dt * 0.3;
+                    vy = vy * 0.7 + (ny - y) / dt * 0.3;
+                }
+                x = nx;
+                y = ny;
+                mood = Mood.IDLE;
+                moodUntil = now + 2000;
+                from = to = null;
             }
-        } else if (moving) {
-            double move = Math.min(dist, (chase ? 110 : 55) * dt);
-            x += dx / dist * move;
-            y += dy / dist * move;
-        } else if (mood == Mood.STEAL && stolen != null) {
-            if (stolen.hasItem()) {
-                item = stolen.getItem().copy();
-                mood = Mood.CARRY;
-                moodUntil = now + 5000;
-                tx = 10 * s + RANDOM.nextInt(Math.max(1, screen.width - 20 * s));
-                ty = screen.height - 4;
-            } else {
-                set(Mood.IDLE, 1500);
+            return;
+        }
+
+        if (mood == Mood.FLY) {
+            vy += 700 * dt;
+            x += vx * dt;
+            y += vy * dt;
+            spin += vx * dt / 40;
+            if (x < 7 * s || x > screen.width - 7 * s) vx = -vx * 0.6;
+            if (y < 21 * s) vy = Math.abs(vy) * 0.6;
+            if (y >= screen.height - 2) {
+                y = screen.height - 2;
+                vy = -Math.abs(vy) * 0.45;
+                vx *= 0.7;
+                if (Math.abs(vy) < 40) {
+                    spin = 0;
+                    set(Mood.DIZZY, 2000);
+                }
+            }
+            if (now > moodUntil) set(Mood.DIZZY, 2000);
+        } else if (scene != Scene.NONE) {
+            int cx = screen.width / 2, cy = screen.height - 6;
+            double turn = scene == Scene.CAMPFIRE ? 0 : (now - sceneStart) / 1500.0;
+            double angle = turn + 2 * Math.PI * index / all.size();
+            double radius = (14 + all.size()) * s;
+            walk(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * 4 * s, 90, dt);
+        } else {
+            if (now > moodUntil) next(config, screen, all);
+            switch (mood) {
+                case WALK -> {
+                    if (walk(tx, ty, 55, dt)) tx = 8 * s + RANDOM.nextInt(Math.max(1, screen.width - 16 * s));
+                }
+                case CHASE -> walk(mouseX, mouseY + 12 * s, 100, dt);
+                case CLIMB -> {
+                    if (Math.abs(tx - x) > 2) {
+                        walk(tx, y, 55, dt);
+                    } else if (walk(x, ty, 30, dt)) {
+                        set(Mood.SIT, 4000);
+                    }
+                }
+                case STEAL, EAT, SHUFFLE -> {
+                    Slot goal = stage == 0 ? from : to;
+                    if (goal != null) {
+                        boolean there = walk(box.modhelper$left() + goal.x + 8, box.modhelper$top() + goal.y + 16 + 6 * s, 75, dt);
+                        if (there && stage == 0) {
+                            if (!from.hasItem()) {
+                                set(Mood.IDLE, 1500);
+                            } else {
+                                item = from.getItem().copy();
+                                stage = 1;
+                                if (mood == Mood.STEAL) {
+                                    tx = 10 * s + RANDOM.nextInt(Math.max(1, screen.width - 20 * s));
+                                    ty = screen.height - 4;
+                                }
+                            }
+                        } else if (there && stage == 1 && mood == Mood.SHUFFLE) {
+                            stage = 2;
+                            moodUntil = now + 2500;
+                        }
+                    }
+                    if (mood == Mood.STEAL && stage == 1) walk(tx, ty, 75, dt);
+                }
+                case TALK -> {
+                    if (partner != null) walk(partner.x + (x < partner.x ? -13 * s : 13 * s), partner.y, 60, dt);
+                }
+                default -> { }
             }
         }
         x = Math.max(7 * s, Math.min(screen.width - 7 * s, x));
         y = Math.max(21 * s, Math.min(screen.height - 1, y));
+    }
 
-        if (mood == Mood.CARRY && stolen != null) {
-            int sx = box.modhelper$left() + stolen.x, sy = box.modhelper$top() + stolen.y;
+    private PlayerSkin skin() {
+        Minecraft client = Minecraft.getInstance();
+        String nick = look.nick;
+        if (nick.isBlank()) return client.player.getSkin();
+        PlayerInfo info = client.getConnection() == null ? null : client.getConnection().getPlayerInfo(nick);
+        if (info != null) {
+            cachedSkin = info.getSkin();
+            skinOwner = nick;
+        } else if (cachedSkin == null || !skinOwner.equals(nick)) {
+            cachedSkin = DefaultPlayerSkin.get(new UUID(0, nick.hashCode()));
+            skinOwner = nick;
+        }
+        return cachedSkin;
+    }
+
+    private void render(GuiGraphics g, Config config, AbstractContainerScreen<?> screen, int mouseX, long now) {
+        Minecraft client = Minecraft.getInstance();
+        ContainerAccessor box = (ContainerAccessor) screen;
+        int s = config.chibiSize;
+        boolean dragged = drag == this && moved;
+        boolean walking = !dragged && mood != Mood.FLY && (scene != Scene.NONE && scene != Scene.CAMPFIRE
+                || mood == Mood.WALK || mood == Mood.CHASE || mood == Mood.CLIMB
+                || (mood == Mood.STEAL && stage < 2) || (mood == Mood.SHUFFLE && stage < 2) || (mood == Mood.EAT && stage == 0));
+
+        // украденное и переложенное: только картинка поверх слотов
+        if (from != null && stage >= 1 && (mood == Mood.STEAL || mood == Mood.SHUFFLE)) {
+            int sx = box.modhelper$left() + from.x, sy = box.modhelper$top() + from.y;
             g.fill(sx, sy, sx + 16, sy + 16, 0xFF8B8B8B);
         }
+        if (to != null && stage == 2) g.renderItem(item, box.modhelper$left() + to.x, box.modhelper$top() + to.y);
 
-        double yaw = friend ? Math.sin(now / 900.0) * 0.25 : Math.max(-0.6, Math.min(0.6, (mouseX - x) / 120.0));
+        double yaw = Math.max(-0.6, Math.min(0.6, (mouseX - x) / 120.0));
         double legR = 0, legL = 0, armR = 0, armL = 0, roll = 0, lift = 0, nod = 0;
-        double walk = Math.sin(now / 110.0);
-        if (moving) {
-            yaw = climbing ? Math.PI : Math.abs(dx) > 4 ? Math.signum(dx) * 1.1 : (dy < 0 ? Math.PI : 0);
-            legR = walk * 0.8;
-            legL = -walk * 0.8;
-            armR = climbing ? 2.7 + walk * 0.5 : -walk * 0.6;
-            armL = climbing ? 2.7 - walk * 0.5 : walk * 0.6;
+        double swing = Math.sin(now / 110.0);
+        if (walking) {
+            yaw = mood == Mood.CLIMB && Math.abs(tx - x) <= 2 ? Math.PI : Math.signum(vx) * 1.1;
+            legR = swing * 0.8;
+            legL = -swing * 0.8;
+            armR = -swing * 0.6;
+            armL = swing * 0.6;
         }
-        switch (mood) {
-            case SIT, SLEEP -> {
-                if (!chase) {
+        double since = now - moodStart;
+        if (scene == Scene.ROUND) {
+            armR = armL = 1.6;
+        } else if (scene == Scene.CAMPFIRE) {
+            legR = legL = 1.5;
+            lift = -5;
+            yaw = x < screen.width / 2.0 ? 0.9 : -0.9;
+            armR = armL = 1.2;
+        } else if (scene == Scene.NONE) {
+            switch (mood) {
+                case SIT, SLEEP -> {
                     legR = legL = 1.5;
                     lift = -5;
                     nod = mood == Mood.SLEEP ? 0.35 : 0;
                 }
+                case WAVE, TALK -> roll = 2.6 + Math.sin(now / 90.0) * 0.4;
+                case JUMP -> {
+                    lift = Math.abs(Math.sin(now / 180.0)) * 8;
+                    armR = armL = 3.0;
+                }
+                case DANCE -> {
+                    yaw = now / 160.0;
+                    lift = Math.abs(Math.sin(now / 120.0)) * 3;
+                    armR = 2.8 + swing * 0.4;
+                    armL = 2.8 - swing * 0.4;
+                }
+                case FLIP -> lift = since < 900 ? Math.sin(Math.PI * since / 900) * 14 : 0;
+                case STEAL -> {
+                    if (stage == 1) armR = armL = 2.9;
+                }
+                case SHUFFLE -> {
+                    if (stage == 1) armR = armL = 2.9;
+                }
+                case HURT, DIZZY -> {
+                    yaw = Math.sin(now / (mood == Mood.HURT ? 40.0 : 150.0)) * 0.5;
+                    armR = armL = -0.6;
+                    nod = -0.25;
+                }
+                case HAPPY -> nod = 0.2;
+                case EAT -> {
+                    if (stage == 1) {
+                        armR = 2.0 + Math.sin(now / 80.0) * 0.3;
+                        nod = 0.15 + Math.sin(now / 80.0) * 0.1;
+                    }
+                }
+                case HOLD -> armR = 1.5 + Math.sin(now / 200.0) * 0.5;
+                default -> { }
             }
-            case WAVE -> roll = 2.6 + Math.sin(now / 90.0) * 0.4;
-            case JUMP -> {
-                lift = Math.abs(Math.sin(now / 180.0)) * 8;
-                armR = armL = 3.0;
-            }
-            case DANCE -> {
-                yaw = now / 160.0;
-                lift = Math.abs(Math.sin(now / 120.0)) * 3;
-                armR = 2.8 + walk * 0.4;
-                armL = 2.8 - walk * 0.4;
-            }
-            case CARRY -> armR = armL = 2.9;
-            case HURT -> {
-                yaw = Math.sin(now / 40.0) * 0.4;
-                armR = armL = -0.6;
-                nod = -0.25;
-            }
-            case HAPPY -> nod = 0.2;
-            case EAT -> {
-                armR = 2.0 + Math.sin(now / 80.0) * 0.3;
-                nod = 0.15 + Math.sin(now / 80.0) * 0.1;
-            }
-            case HOLD -> armR = 1.5 + Math.sin(now / 200.0) * 0.5;
-            default -> { }
         }
-        if (chase) armR = armL = 2.7;
-        if (dragged) { // болтается в воздухе
+        if (dragged || mood == Mood.FLY) {
             armR = armL = 2.8;
-            legR = walk * 0.5;
-            legL = -walk * 0.5;
+            legR = swing * 0.5;
+            legL = -swing * 0.5;
         }
+        double base = y - lift * s;
+        double angle = 0;
+        if (dragged) angle = Math.max(-0.9, Math.min(0.9, -vx / 500)) + Math.sin(now / 130.0) * 0.12;
+        else if (mood == Mood.FLY) angle = spin;
+        else if (mood == Mood.FLIP && since < 900) angle = 2 * Math.PI * since / 900;
+        tilt = angle;
+        tiltX = x;
+        tiltY = base - (dragged ? 20 : 11) * s;
 
-        PlayerSkin look = skinOf(config);
-        boolean slim = look.model() == PlayerModelType.SLIM;
+        Theme.circle(g, (int) x, (int) y, 3 * s, 0x40000000);
+        figure(g, look, skin(), x, base, s, yaw, legR, legL, armR, armL, roll, nod);
+        tilt = 0;
+
+        if (!item.isEmpty()) {
+            if ((mood == Mood.STEAL || mood == Mood.SHUFFLE) && stage == 1) g.renderItem(item, (int) x - 8, (int) (base - 29 * s));
+            if ((mood == Mood.EAT && stage == 1) || mood == Mood.HOLD) g.renderItem(item, (int) (x - 9 * s - 8), (int) (base - 10 * s));
+        }
+        int top = (int) (base - 24 * s);
+        if (!look.nick.isBlank()) label(g, client, look.nick, top - 1, 0xFFDDDDDD);
+        String text = speech(now);
+        if (text != null) label(g, client, text, top - (look.nick.isBlank() ? 1 : 11), 0xFFFFE066);
+    }
+
+    private void label(GuiGraphics g, Minecraft client, String text, int top, int color) {
+        g.drawString(client.font, text, (int) x - client.font.width(text) / 2, Math.max(1, top), color);
+    }
+
+    private String speech(long now) {
+        if (scene == Scene.ROUND) return "♪ ♫";
+        if (scene == Scene.SNOWMAN) return now / 900 % 2 == 0 ? "лепим!" : null;
+        if (scene == Scene.CAMPFIRE) return now / 1500 % 2 == 0 ? "тепло ♥" : null;
+        String[][] talk = {{"ахаха!", "давай играть!", "ура!"}, {"спать хочу...", "зеваю", "потом..."},
+                {"а поесть?", "вкусно бы", "ням!"}, {"что в кармане?", "хе-хе", "это моё"},
+                {"побежали!", "скучно!", "смотри как могу"}, {"а ты знал?", "слушай!", "ну и вот..."}};
+        return switch (mood) {
+            case SLEEP -> now / 500 % 2 == 0 ? "z" : "zZ";
+            case HAPPY -> "♥ ^_^ ♥";
+            case DANCE -> "♪ ♫";
+            case HURT -> hits >= 3 ? ">:(" : "T_T";
+            case DIZZY -> "@_@";
+            case FLY -> "ааа!";
+            case EAT -> stage == 1 ? "ням ♥" : null;
+            case HOLD -> "о_О ?";
+            case STEAL -> stage == 1 ? "хе-хе ☺" : null;
+            case CHASE -> "!";
+            case WAVE -> "привет!";
+            // говорят по очереди
+            case TALK -> partner != null && (now / 1600 + System.identityHashCode(this) % 2) % 2 == 0
+                    ? talk[character(look) - 1][(int) (now / 3200 % 3)] : null;
+            default -> null;
+        };
+    }
+
+    /** Неподвижная фигурка для гардероба */
+    static void preview(GuiGraphics g, Config.Buddy look, int x, int y, int s) {
+        Chibi c = ACTORS.computeIfAbsent(look, Chibi::new);
+        long now = System.currentTimeMillis();
+        figure(g, look, c.skin(), x, y, s, Math.sin(now / 900.0) * 0.8, 0, 0, 0, 0, 0, 0);
+    }
+
+    private static void figure(GuiGraphics g, Config.Buddy look, PlayerSkin skinData, double foot, double base, int s,
+                               double yaw, double legR, double legL, double armR, double armL, double roll, double nod) {
+        boolean slim = skinData.model() == PlayerModelType.SLIM;
         double aw = slim ? 1.9 : 2.5;
         int au = slim ? 3 : 4;
-        double flat = friend ? 0.12 : 1;
-
+        double flat = 1;
         List<Face> faces = new ArrayList<>();
-        double foot = x, base = y - lift * s;
-        // сначала сам скин, потом верхний слой (куртка, рукава, штанины, волосы)
         for (int layer = 0; layer < 2; layer++) {
-            double g2 = layer * 0.25;
+            double grow = layer * 0.25;
             boolean o = layer == 1;
-            limb(faces, foot, base, s, yaw, flat, -3.5, -6, 3.5, 6, 3, g2, 0, o ? 32 : 16, 4, 12, -6, 0, legR, 0);
-            limb(faces, foot, base, s, yaw, flat, 0, -6, 3.5, 6, 3, g2, o ? 0 : 16, 48, 4, 12, -6, 0, legL, 0);
-            limb(faces, foot, base, s, yaw, flat, -3.5, -12, 7, 6, 3, g2, 16, o ? 32 : 16, 8, 12, 0, 0, 0, 0);
-            limb(faces, foot, base, s, yaw, flat, -3.5 - aw, -12, aw, 6.5, 3, g2, 40, o ? 32 : 16, au, 12, -11, -3.5, armR, -roll);
-            limb(faces, foot, base, s, yaw, flat, 3.5, -12, aw, 6.5, 3, g2, o ? 48 : 32, 48, au, 12, -11, 3.5, armL, 0);
+            limb(faces, foot, base, s, yaw, flat, -3.5, -6, 3.5, 6, 3, grow, 0, o ? 32 : 16, 4, 12, -6, 0, legR, 0);
+            limb(faces, foot, base, s, yaw, flat, 0, -6, 3.5, 6, 3, grow, o ? 0 : 16, 48, 4, 12, -6, 0, legL, 0);
+            limb(faces, foot, base, s, yaw, flat, -3.5, -12, 7, 6, 3, grow, 16, o ? 32 : 16, 8, 12, 0, 0, 0, 0);
+            limb(faces, foot, base, s, yaw, flat, -3.5 - aw, -12, aw, 6.5, 3, grow, 40, o ? 32 : 16, au, 12, -11, -3.5, armR, -roll);
+            limb(faces, foot, base, s, yaw, flat, 3.5, -12, aw, 6.5, 3, grow, o ? 48 : 32, 48, au, 12, -11, 3.5, armL, 0);
+        }
+        int shirt = SHIRT_COLORS[Math.floorMod(look.shirt, SHIRT_COLORS.length)];
+        if (shirt != 0) block(faces, foot, base, s, yaw, -4, -12, -2, 8, 6, 4, shirt);
+        int scarf = SCARF_COLORS[Math.floorMod(look.scarf, SCARF_COLORS.length)];
+        if (scarf != 0) {
+            block(faces, foot, base, s, yaw, -4.2, -12.3, -2.4, 8.4, 1.6, 4.8, scarf);
+            block(faces, foot, base, s, yaw, 1, -11, 2, 2, 4, 0.8, scarf);
         }
         double headY = -20.5 + nod * 3;
-        cube(faces, foot, base, s, yaw, -4.5, headY, -4.5 * flat, 9, 9, 9 * flat, 0, 0, 8, 8, 8, 0, 0, 0, 0, 0);
-        cube(faces, foot, base, s, yaw, -4.9, headY - 0.4, -4.9 * flat, 9.8, 9.8, 9.8 * flat, 32, 0, 8, 8, 8, 0, 0, 0, 0, 0);
-        if (!friend) hat(faces, config.chibiHat, foot, base, s, yaw, headY);
+        cube(faces, foot, base, s, yaw, -4.5, headY, -4.5, 9, 9, 9, 0, 0, 8, 8, 8, 0, 0, 0, 0, 0);
+        cube(faces, foot, base, s, yaw, -4.9, headY - 0.4, -4.9, 9.8, 9.8, 9.8, 32, 0, 8, 8, 8, 0, 0, 0, 0, 0);
+        hat(faces, look.hat, foot, base, s, yaw, headY);
         faces.sort(Comparator.comparingDouble(Face::depth));
 
-        Theme.circle(g, (int) x, (int) y, 3 * s, 0x50000000);
-        if (friend) { // картонка с подставкой
-            g.fill((int) x - 7 * s, (int) base - 22 * s, (int) x + 7 * s, (int) base - 6 * s, 0xFFB08968);
-            g.fill((int) x - 8 * s, (int) y - s, (int) x + 8 * s, (int) y + s, 0xFF7F5539);
-        }
-        Identifier skin = look.body().texturePath();
+        Identifier texture = skinData.body().texturePath();
         for (Face f : faces) {
             g.pose().pushMatrix();
             g.pose().mul(new Matrix3x2f(
@@ -337,22 +611,12 @@ public final class Chibi {
                     (float) (f.vx / f.vh), (float) (f.vy / f.vh),
                     (float) f.ox, (float) f.oy));
             if (f.color == 0) {
-                g.blit(RenderPipelines.GUI_TEXTURED, skin, 0, 0, f.u, f.v, f.uw, f.vh, f.uw, f.vh, 64, 64, f.tint);
+                g.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, f.u, f.v, f.uw, f.vh, f.uw, f.vh, 64, 64, f.tint);
             } else {
                 g.fill(0, 0, f.uw, f.vh, f.color);
             }
             g.pose().popMatrix();
         }
-
-        if (!item.isEmpty()) {
-            if (mood == Mood.CARRY) g.renderItem(item, (int) x - 8, (int) (base - 29 * s));
-            if (mood == Mood.EAT || mood == Mood.HOLD) g.renderItem(item, (int) (x - 9 * s - 8), (int) (base - 10 * s));
-        }
-        if (friend) {
-            int w = client.font.width(config.friendNick);
-            g.drawString(client.font, config.friendNick, (int) x - w / 2, (int) y + 2 > screen.height - 9 ? (int) base - 24 * s - 10 : (int) y + 2, 0xFFFFFFFF);
-        }
-        emotion(g, client, s, (int) x, (int) (base - 24 * s), now, chase);
     }
 
     private static void limb(List<Face> out, double sx, double sy, int s, double yaw, double flat,
@@ -360,40 +624,6 @@ public final class Chibi {
                              int u, int v, int tw, int th, double pivotY, double pivotX, double swing, double roll) {
         cube(out, sx, sy, s, yaw, x0 - grow, y0 - grow, (-d / 2 - grow) * flat,
                 w + 2 * grow, h + 2 * grow, (d + 2 * grow) * flat, u, v, tw, th, 4, pivotY, pivotX, swing, roll, 0);
-    }
-
-    private void emotion(GuiGraphics g, Minecraft client, int s, int cx, int top, long now, boolean chase) {
-        String text = null;
-        int color = 0xFFFFFFFF;
-        if (chase) {
-            text = "!";
-            color = 0xFFFFD700;
-        } else {
-            switch (mood) {
-                case SLEEP -> text = now / 500 % 2 == 0 ? "z" : "zZ";
-                case HAPPY -> {
-                    text = "♥ ^_^ ♥";
-                    color = 0xFFFF6FA5;
-                }
-                case DANCE -> {
-                    text = "♪ ♫";
-                    color = 0xFF7DE3FF;
-                }
-                case HURT -> {
-                    text = hits >= 3 ? ">:(" : "T_T";
-                    color = 0xFFFF5555;
-                }
-                case EAT -> text = "ням ♥";
-                case HOLD -> text = "о_О ?";
-                case CARRY -> text = "хе-хе ☺";
-                case WAVE -> text = "привет!";
-                default -> { }
-            }
-        }
-        if (text != null) {
-            int w = client.font.width(text);
-            g.drawString(client.font, text, cx - w / 2, Math.max(1, top - (int) (now / 200 % 3)), color);
-        }
     }
 
     private static void cube(List<Face> out, double sx, double sy, int s, double yaw,
@@ -424,7 +654,10 @@ public final class Chibi {
         double yc = Math.cos(t[3]), ys = Math.sin(t[3]);
         double fx = rx * yc + rz * ys;
         double fz = -rx * ys + rz * yc;
-        return new double[]{t[0] + fx * t[2], t[1] + (ry + fz * 0.2) * t[2], fz};
+        double px = t[0] + fx * t[2], py = t[1] + (ry + fz * 0.2) * t[2];
+        // наклон всей фигурки: раскачивание, полёт, сальто
+        double tc = Math.cos(tilt), ts = Math.sin(tilt), ox = px - tiltX, oy = py - tiltY;
+        return new double[]{tiltX + ox * tc - oy * ts, tiltY + ox * ts + oy * tc, fz};
     }
 
     private static void face(List<Face> out, double[] turn,

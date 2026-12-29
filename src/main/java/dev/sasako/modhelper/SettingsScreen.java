@@ -35,7 +35,7 @@ public class SettingsScreen extends Screen {
         button(x + 160, y + 48, 40, () -> setVolume(10)).setMessage(Component.literal("+"));
         importHint = button(x, y + 72, 200, () -> { });
         importHint.setMessage(Component.literal("Свой звук: перетащи .mp3 или .wav"));
-        addRenderableWidget(Button.builder(Component.literal("Колесо и чибик..."),
+        addRenderableWidget(Button.builder(Component.literal("Колесо, чат, чибики..."),
                 b -> Minecraft.getInstance().setScreen(new CustomizeScreen(mod, config))).bounds(x, y + 104, 200, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Уведомления..."),
                 b -> Minecraft.getInstance().setScreen(new NotifyScreen(mod, config))).bounds(x, y + 128, 200, 20).build());

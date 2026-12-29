@@ -29,6 +29,16 @@ public final class Wheel {
         return list;
     }
 
+    static List<Entry> chat(ModHelper mod, Config config) {
+        List<Entry> list = new ArrayList<>(all(mod, config, null));
+        list.add(new Entry("hints", "Подск", () -> mod.action("hints").run()));
+        list.sort(Comparator.comparingInt(e -> {
+            int at = config.chatOrder.indexOf(e.id());
+            return at < 0 ? Integer.MAX_VALUE : at;
+        }));
+        return list;
+    }
+
     private static void run(ModHelper mod, Config.Custom c, String nick) {
         String text = c.command();
         boolean needsNick = text.contains("{nick}");

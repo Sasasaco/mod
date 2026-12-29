@@ -6,7 +6,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Свои цветные уведомления в углу экрана */
+/** Свои цветные уведомления: место и ширина настраиваются мышкой */
 public final class Popups {
     private record Popup(String title, String text, long until) {}
     private static final List<Popup> LIST = new ArrayList<>();
@@ -19,16 +19,22 @@ public final class Popups {
 
     static void draw(GuiGraphics g, Config config) {
         LIST.removeIf(p -> p.until() < System.currentTimeMillis());
-        Minecraft client = Minecraft.getInstance();
-        int x = config.popupLeft ? 4 : client.getWindow().getGuiScaledWidth() - 204;
-        int y = 4;
+        var window = Minecraft.getInstance().getWindow();
+        int x = (int) (config.popupFx * (window.getGuiScaledWidth() - config.popupWidth));
+        int y = (int) (config.popupFy * (window.getGuiScaledHeight() - 28));
+        int step = config.popupFy > 0.5 ? -32 : 32; // внизу экрана растут вверх
         for (Popup p : LIST) {
-            int color = Theme.COLORS[Math.floorMod(config.popupColor, Theme.COLORS.length)];
-            g.fill(x, y, x + 200, y + 28, 0xE0181822);
-            g.fill(x, y, x + 3, y + 28, color);
-            g.drawString(client.font, client.font.plainSubstrByWidth(p.title(), 190), x + 8, y + 4, color);
-            g.drawString(client.font, client.font.plainSubstrByWidth(p.text(), 190), x + 8, y + 16, 0xFFFFFFFF);
-            y += 32;
+            box(g, config, x, y, p.title(), p.text());
+            y += step;
         }
+    }
+
+    static void box(GuiGraphics g, Config config, int x, int y, String title, String text) {
+        var font = Minecraft.getInstance().font;
+        int w = config.popupWidth, color = Theme.COLORS[Math.floorMod(config.popupColor, Theme.COLORS.length)];
+        g.fill(x, y, x + w, y + 28, 0xE0181822);
+        g.fill(x, y, x + 3, y + 28, color);
+        g.drawString(font, font.plainSubstrByWidth(title, w - 10), x + 8, y + 4, color);
+        g.drawString(font, font.plainSubstrByWidth(text, w - 10), x + 8, y + 16, 0xFFFFFFFF);
     }
 }

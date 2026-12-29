@@ -13,7 +13,7 @@ public class CustomizeScreen extends Screen {
     private final Config config;
 
     public CustomizeScreen(ModHelper mod, Config config) {
-        super(Component.literal("Колесо и чибик"));
+        super(Component.literal("Колесо, чат и чибики"));
         this.mod = mod;
         this.config = config;
     }
@@ -33,10 +33,10 @@ public class CustomizeScreen extends Screen {
                 () -> config.chibi = !config.chibi);
         option(left, y + 70, () -> "Размер чибика: " + config.chibiSize,
                 () -> config.chibiSize = config.chibiSize % 4 + 1);
-        option(left + 156, y + 70, () -> "Наряд: " + Chibi.HATS[Math.floorMod(config.chibiHat, Chibi.HATS.length)],
-                () -> config.chibiHat = (config.chibiHat + 1) % Chibi.HATS.length);
-        addRenderableWidget(Button.builder(Component.literal("Картонный друг..."),
-                b -> Minecraft.getInstance().setScreen(new FriendScreen(mod, config))).bounds(left, y + 100, 154, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Гардероб и друзья..."),
+                b -> Minecraft.getInstance().setScreen(new BuddiesScreen(mod, config))).bounds(left + 156, y + 70, 154, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Кнопки чата..."),
+                b -> Minecraft.getInstance().setScreen(new ChatEditScreen(mod, config))).bounds(left, y + 100, 154, 20).build());
         option(left + 156, y + 100, () -> "Готово", this::onClose);
     }
 

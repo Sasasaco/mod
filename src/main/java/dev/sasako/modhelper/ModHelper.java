@@ -262,11 +262,12 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private void addButtons(Screen screen, int width, int height) {
-        String[] labels = {"Закреп", "Ваниш", "Кик", "Мут", "Варн", "Бан", "Флай", "Гайд", "Подск"};
-        int w = Math.min(60, (width - 4) / labels.length - 2);
-        for (int i = 0; i < labels.length; i++) {
-            Runnable run = action(CHAT_IDS[i]);
-            Button button = Button.builder(Component.literal(labels[i]), b -> {
+        List<Wheel.Entry> row = ChatRow.visible(this, config);
+        if (row.isEmpty()) return;
+        int w = Math.min(60, (width - 4) / row.size() - 2);
+        for (int i = 0; i < row.size(); i++) {
+            Runnable run = row.get(i).run();
+            Button button = Button.builder(Component.literal(row.get(i).label()), b -> {
                         run.run();
                         // возвращаем курсор в строку чата, чтобы Enter не нажимал кнопку
                         for (AbstractWidget widget : Screens.getButtons(screen)) {
@@ -379,7 +380,7 @@ public class ModHelper implements ClientModInitializer {
         if (now - lastDing < 1000) return;
 
         // «спек» в чате: уведомление в углу экрана и дзинь
-        if (SPEC.matcher(text).find()) {
+        if (config.alertSpec && SPEC.matcher(text).find()) {
             lastDing = now;
             Minecraft client = Minecraft.getInstance();
             Popups.add(config, "Просят спек", full);
@@ -387,7 +388,7 @@ public class ModHelper implements ClientModInitializer {
             return;
         }
         for (Config.Extra e : config.extra) {
-            if (text.toLowerCase().contains(e.word().toLowerCase())) {
+            if (config.alertExtra && text.toLowerCase().contains(e.word().toLowerCase())) {
                 lastDing = now;
                 Popups.add(config, e.title(), full);
                 playDing(false);
@@ -395,7 +396,7 @@ public class ModHelper implements ClientModInitializer {
             }
         }
         for (Pattern p : patterns) {
-            if (p.matcher(text).find()) {
+            if (config.alertWords && p.matcher(text).find()) {
                 lastDing = now;
                 Popups.add(config, "Упоминание", full);
                 playDing(false);
