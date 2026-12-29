@@ -92,6 +92,9 @@ public class ModHelper implements ClientModInitializer {
         add(category, "settings", GLFW.GLFW_KEY_O,
                 () -> Minecraft.getInstance().setScreen(new SettingsScreen(this, config)));
 
+        add(category, "reply", GLFW.GLFW_KEY_Y, () -> {
+            if (Extras.lastPm != null) prefill("/msg " + Extras.lastPm + " ");
+        });
         add(category, "hints", GLFW.GLFW_KEY_UNKNOWN, this::toggleHints);
 
         menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
@@ -142,6 +145,7 @@ public class ModHelper implements ClientModInitializer {
             }
             if (!(screen instanceof ChatScreen)) return;
             addButtons(screen, width, height);
+            addReply(screen, height);
             ScreenMouseEvents.allowMouseClick(screen).register((s, click) -> {
                 if (click.button() != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return true;
                 String nick = nickAt(click.x(), click.y(), height);
@@ -278,6 +282,28 @@ public class ModHelper implements ClientModInitializer {
         }
     }
 
+    /** Над кнопками: ответить на последнее личное сообщение и принять присланного чибика */
+    private void addReply(Screen screen, int height) {
+        if (Extras.lastPm != null) {
+            String nick = Extras.lastPm;
+            extra(screen, new StyledButton(2, height - 46, 130, 14, "↩ Ответить " + nick, config,
+                    () -> prefill("/msg " + nick + " ")));
+        }
+        if (Extras.offered != null) {
+            extra(screen, new StyledButton(136, height - 46, 130, 14, "Принять чибика " + Extras.offered.nick, config, () -> {
+                if (Extras.offered != null) config.buddies.add(Extras.offered);
+                Extras.offered = null;
+                config.save();
+                Popups.add(config, "Чибик добавлен", "Открой инвентарь");
+            }));
+        }
+    }
+
+    private void extra(Screen screen, StyledButton button) {
+        NO_FOCUS.add(button);
+        Screens.getButtons(screen).add(button);
+    }
+
     void send(String command) {
         Minecraft client = Minecraft.getInstance();
         client.player.connection.sendCommand(command.startsWith("/") ? command.substring(1) : command);
@@ -336,7 +362,7 @@ public class ModHelper implements ClientModInitializer {
     /** {nick} берётся из игрока под прицелом, иначе курсор встаёт на место ника */
     void open(String template) {
         Minecraft client = Minecraft.getInstance();
-        String text = template;
+        String text = Extras.fill(template);
         int cursor = text.length();
         int at = text.indexOf("{nick}");
         if (at >= 0) {
@@ -356,6 +382,21 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private void check(String full) {
+        Config.Buddy shared = Extras.parse(full);
+        if (shared != null) {
+            if (!shared.nick.equals(Minecraft.getInstance().getUser().getName())) {
+                Extras.offered = shared;
+                Popups.add(config, "Тебе прислали чибика", "Открой чат, чтобы принять");
+            }
+            return;
+        }
+        String sender = Extras.privateSender(config, full);
+        if (sender != null && !sender.equals(Minecraft.getInstance().getUser().getName())) {
+            Extras.lastPm = sender;
+            Popups.add(config, "ЛС от " + sender, "Открой чат и нажми «Ответить»");
+            playDing(false);
+            return;
+        }
         if (PUNISH.matcher(full).find()) return;
         String lower = full.toLowerCase();
         for (String part : PIN_PARTS) {

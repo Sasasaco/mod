@@ -1,5 +1,6 @@
 package dev.sasako.modhelper;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -29,25 +30,27 @@ public class ActionScreen extends Screen {
     protected void init() {
         quote = font.split(Component.literal(message), 290);
         if (quote.size() > 3) quote = quote.subList(0, 3);
-        int rows = (6 + config.muteReasons.size() + 1) / 2;
+        int rows = (config.menu().size() + 3) / 2;
         panelHeight = 36 + quote.size() * 10 + 8 + rows * 22 + 6;
         left = width / 2 - 158;
         top = Math.max(2, height / 2 - panelHeight / 2);
         buttonsTop = top + 36 + quote.size() * 10 + 8;
         count = 0;
-        button("Телепорт", () -> mod.send(fill(config.tp)));
-        button("Варн 2h 2.5", () -> mod.prefill(fill(config.tempwarn)));
-        button("Бан 2h 2.5", () -> mod.prefill(fill(config.ban)));
-        button("Кик за ник", () -> mod.prefill(fill(config.kick)));
-        button("Мут (вписать самому)", () -> mod.prefill(fill(config.tempmute)));
-        for (Config.Reason r : config.muteReasons) {
-            button("Мут: " + r.label(), () -> mod.prefill(fill(config.tempmute) + r.args()));
+        for (Config.MenuAction action : config.menu()) {
+            button(action.label(), () -> run(action));
         }
+        button("✎ Изменить меню", () -> Minecraft.getInstance().setScreen(new MenuEditScreen(mod, config)));
         button("Закрыть", this::onClose);
     }
 
-    private String fill(String template) {
-        return template.replace("{nick}", nick);
+    private void run(Config.MenuAction action) {
+        String text = Extras.fill(action.command()).replace("{nick}", nick);
+        if (!action.sendNow()) mod.prefill(text);
+        else if (text.startsWith("/")) mod.send(text);
+        else {
+            Minecraft.getInstance().player.connection.sendChat(text);
+            onClose();
+        }
     }
 
     private void button(String label, Runnable run) {

@@ -42,9 +42,15 @@ public final class Chibi {
     private static final int[] SCARF_COLORS = {0, 0xFFE11D48, 0xFF38BDF8, 0xFFFBBF24};
 
     private enum Mood { IDLE, WALK, CLIMB, SIT, SLEEP, WAVE, JUMP, DANCE, FLIP, STEAL, EAT, SHUFFLE, CHASE, TALK,
-        HURT, HAPPY, HOLD, FLY, DIZZY }
+        HURT, HAPPY, HOLD, FLY, DIZZY,
+        HIGHFIVE, HUG, RPS, TAG, PIGGY, BOUNCE, READ, BALL }
 
-    private enum Scene { NONE, ROUND, SNOWMAN, CAMPFIRE }
+    private enum Scene { NONE, ROUND, SNOWMAN, CAMPFIRE, CAKE, FIREWORKS, FISHING, BED, DUEL, POTION }
+
+    private enum Order { FREE, LINE, FOLLOW, SLEEP, DANCE }
+
+    private static Order order = Order.FREE;
+    private static int sceneStep;
 
     private static final Random RANDOM = new Random();
     private static final Map<Config.Buddy, Chibi> ACTORS = new IdentityHashMap<>();
@@ -102,6 +108,10 @@ public final class Chibi {
 
     static boolean press(Config config, double mx, double my, int button) {
         if (!config.chibi) return false;
+        if (mx >= 2 && mx < 66 && my >= 2 && my < 2 + 7 * 13) {
+            command(config, (int) ((my - 2) / 13));
+            return true;
+        }
         Chibi hit = null;
         for (Chibi c : actors(config)) {
             if (c.over(mx, my, config.chibiSize) && (hit == null || c.y > hit.y)) hit = c;
@@ -114,6 +124,46 @@ public final class Chibi {
         moved = false;
         hit.vx = hit.vy = 0;
         return true;
+    }
+
+    private static String[] commands(Config config) {
+        return new String[]{"В ряд", "Ко мне", "Спать", "Танец", "Свободно", "Сценка",
+                config.realMove ? "Вещи: да" : "Вещи: вид"};
+    }
+
+    private static void command(Config config, int n) {
+        switch (n) {
+            case 0 -> order = Order.LINE;
+            case 1 -> order = Order.FOLLOW;
+            case 2 -> order = Order.SLEEP;
+            case 3 -> order = Order.DANCE;
+            case 5 -> { // следующая доступная сценка
+                order = Order.FREE;
+                List<Scene> possible = possible(1 + config.buddies.size());
+                if (possible.isEmpty()) return;
+                start(possible.get(Math.floorMod(sceneStep++, possible.size())), System.currentTimeMillis());
+            }
+            case 6 -> {
+                config.realMove = !config.realMove;
+                config.save();
+            }
+            default -> {
+                order = Order.FREE;
+                scene = Scene.NONE;
+                sceneUntil = 0;
+            }
+        }
+        if (n < 4) {
+            scene = Scene.NONE;
+            sceneUntil = 0;
+        }
+    }
+
+    private static void start(Scene next, long now) {
+        scene = next;
+        sceneStart = now;
+        sceneUntil = now + 12000;
+        nextScene = now + 25000;
     }
 
     static void release(Config config, AbstractContainerScreen<?> screen) {
@@ -175,7 +225,8 @@ public final class Chibi {
     private void next(Config config, AbstractContainerScreen<?> screen, List<Chibi> all) {
         int s = config.chibiSize;
         List<Mood> pool = new ArrayList<>(List.of(Mood.IDLE, Mood.WALK, Mood.WALK, Mood.CLIMB, Mood.SIT, Mood.SLEEP,
-                Mood.WAVE, Mood.JUMP, Mood.DANCE, Mood.FLIP, Mood.STEAL, Mood.EAT, Mood.SHUFFLE, Mood.CHASE, Mood.TALK));
+                Mood.WAVE, Mood.JUMP, Mood.DANCE, Mood.FLIP, Mood.STEAL, Mood.EAT, Mood.SHUFFLE, Mood.CHASE, Mood.TALK,
+                Mood.HIGHFIVE, Mood.HUG, Mood.RPS, Mood.TAG, Mood.PIGGY, Mood.BOUNCE, Mood.READ, Mood.BALL));
         Mood[] favourite = {Mood.DANCE, Mood.SLEEP, Mood.EAT, Mood.STEAL, Mood.FLIP, Mood.TALK};
         for (int i = 0; i < 6; i++) pool.add(favourite[character(look) - 1]);
 
@@ -207,7 +258,16 @@ public final class Chibi {
                 if (from == null) set(Mood.SIT, 3000);
                 else moodUntil += 5000;
             }
-            case TALK -> {
+            case BOUNCE -> {
+                Slot slot = pickSlot(screen, any -> true);
+                if (slot != null) {
+                    tx = box.modhelper$left() + slot.x + 8;
+                    ty = box.modhelper$top() + slot.y;
+                    moodUntil += 4000;
+                }
+            }
+            case READ -> item = new ItemStack(Items.BOOK);
+            case TALK, HIGHFIVE, HUG, RPS, TAG, PIGGY, BALL -> {
                 if (all.size() < 2) {
                     set(Mood.WAVE, 2500);
                 } else {
@@ -239,21 +299,29 @@ public final class Chibi {
                 || (today.getMonthValue() == 1 && today.getDayOfMonth() <= 8);
     }
 
+    private static List<Scene> possible(int count) {
+        List<Scene> list = new ArrayList<>();
+        if (count >= 2 && holidays() && has(st -> st.is(ItemTags.SAPLINGS))) list.add(Scene.ROUND);
+        if (has(st -> st.is(Items.SNOW_BLOCK)) && has(st -> st.is(Items.PUMPKIN) || st.is(Items.CARVED_PUMPKIN))) {
+            list.add(Scene.SNOWMAN);
+        }
+        if (count >= 2 && has(st -> st.is(Items.CAMPFIRE))) list.add(Scene.CAMPFIRE);
+        if (has(st -> st.is(Items.CAKE))) list.add(Scene.CAKE);
+        if (has(st -> st.is(Items.FIREWORK_ROCKET))) list.add(Scene.FIREWORKS);
+        if (has(st -> st.is(Items.FISHING_ROD))) list.add(Scene.FISHING);
+        if (has(st -> st.is(ItemTags.BEDS))) list.add(Scene.BED);
+        if (count >= 2 && has(st -> st.is(ItemTags.SWORDS))) list.add(Scene.DUEL);
+        if (has(st -> st.is(Items.POTION))) list.add(Scene.POTION);
+        return list;
+    }
+
     private static void chooseScene(int count, long now) {
         if (now < sceneUntil) return;
         scene = Scene.NONE;
-        if (now < nextScene) return;
-        List<Scene> possible = new ArrayList<>();
-        if (count >= 2 && holidays() && has(st -> st.is(ItemTags.SAPLINGS))) possible.add(Scene.ROUND);
-        if (has(st -> st.is(Items.SNOW_BLOCK)) && has(st -> st.is(Items.PUMPKIN) || st.is(Items.CARVED_PUMPKIN))) {
-            possible.add(Scene.SNOWMAN);
-        }
-        if (count >= 2 && has(st -> st.is(Items.CAMPFIRE))) possible.add(Scene.CAMPFIRE);
+        if (now < nextScene || order != Order.FREE) return;
         nextScene = now + 25000;
-        if (possible.isEmpty()) return;
-        scene = possible.get(RANDOM.nextInt(possible.size()));
-        sceneStart = now;
-        sceneUntil = now + 12000;
+        List<Scene> list = possible(count);
+        if (!list.isEmpty()) start(list.get(RANDOM.nextInt(list.size())), now);
     }
 
     private static void drawScene(GuiGraphics g, int cx, int cy, int s, long now) {
@@ -279,6 +347,22 @@ public final class Chibi {
             if (age > 5500) g.renderItem(new ItemStack(Items.CARVED_PUMPKIN), cx - 8, cy - 22 * s - 4);
         } else if (scene == Scene.CAMPFIRE) {
             g.renderItem(new ItemStack(Items.CAMPFIRE), cx - 8, cy - 16);
+        } else if (scene == Scene.CAKE) {
+            g.renderItem(new ItemStack(Items.CAKE), cx - 8, cy - 14);
+            for (int i = 0; i < 24; i++) { // конфетти
+                int px = cx - 60 + (i * 37) % 120, py = cy - 70 + (int) ((now / 30 + i * 23) % 70);
+                g.fill(px, py, px + 2, py + 2, PaintScreen.PALETTE[4 + i % 9]);
+            }
+        } else if (scene == Scene.FIREWORKS) {
+            for (int burst = 0; burst < 3; burst++) {
+                long t = (now + burst * 500) % 1500;
+                int bx = cx + (burst - 1) * 60, by = cy - 90 - burst % 2 * 20;
+                for (int i = 0; i < 16; i++) {
+                    double a = Math.PI * i / 8;
+                    int px = bx + (int) (Math.cos(a) * t / 45), py = by + (int) (Math.sin(a) * t / 45);
+                    g.fill(px, py, px + 2, py + 2, PaintScreen.PALETTE[4 + (burst * 3) % 9]);
+                }
+            }
         }
     }
 
@@ -296,10 +380,11 @@ public final class Chibi {
         int cx = screen.width / 2, cy = screen.height - 6;
 
         for (int i = 0; i < all.size(); i++) all.get(i).update(config, screen, all, i, mouseX, mouseY, now);
-        List<Chibi> order = new ArrayList<>(all);
-        order.sort(Comparator.comparingDouble(c -> c.y));
+        drawCommands(g, config, mouseX, mouseY);
+        List<Chibi> sorted = new ArrayList<>(all);
+        sorted.sort(Comparator.comparingDouble(c -> c.y));
         boolean sceneDrawn = scene == Scene.NONE;
-        for (Chibi c : order) {
+        for (Chibi c : sorted) {
             if (!sceneDrawn && c.y >= cy) {
                 drawScene(g, cx, cy, s, now);
                 sceneDrawn = true;
@@ -307,6 +392,18 @@ public final class Chibi {
             c.render(g, config, screen, mouseX, now);
         }
         if (!sceneDrawn) drawScene(g, cx, cy, s, now);
+    }
+
+    private static void drawCommands(GuiGraphics g, Config config, int mouseX, int mouseY) {
+        String[] names = commands(config);
+        var font = Minecraft.getInstance().font;
+        for (int i = 0; i < names.length; i++) {
+            int y = 2 + i * 13;
+            boolean over = mouseX >= 2 && mouseX < 66 && mouseY >= y && mouseY < y + 12;
+            g.fill(2, y, 66, y + 12, Theme.color(config));
+            g.fill(3, y + 1, 65, y + 11, over ? Theme.color(config) : 0xF0181822);
+            g.drawCenteredString(font, names[i], 34, y + 2, 0xFFFFFFFF);
+        }
     }
 
     private boolean walk(double gx, double gy, double speed, double dt) {
@@ -365,9 +462,21 @@ public final class Chibi {
                 }
             }
             if (now > moodUntil) set(Mood.DIZZY, 2000);
+        } else if (order != Order.FREE) {
+            from = to = null;
+            item = ItemStack.EMPTY;
+            mood = Mood.IDLE;
+            moodUntil = now + 500;
+            if (order == Order.LINE) {
+                walk(screen.width / 2.0 + (index - (all.size() - 1) / 2.0) * 13 * s, screen.height - 4, 90, dt);
+            } else if (order == Order.FOLLOW) {
+                walk(mouseX + (index - (all.size() - 1) / 2.0) * 12 * s, mouseY + 24 * s, 110, dt);
+            }
+        } else if (scene == Scene.FISHING) {
+            walk(box.modhelper$left() + (index + 0.5) * box.modhelper$width() / all.size(), box.modhelper$top(), 90, dt);
         } else if (scene != Scene.NONE) {
             int cx = screen.width / 2, cy = screen.height - 6;
-            double turn = scene == Scene.CAMPFIRE ? 0 : (now - sceneStart) / 1500.0;
+            double turn = scene == Scene.ROUND || scene == Scene.SNOWMAN ? (now - sceneStart) / 1500.0 : 0;
             double angle = turn + 2 * Math.PI * index / all.size();
             double radius = (14 + all.size()) * s;
             walk(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * 4 * s, 90, dt);
@@ -401,15 +510,41 @@ public final class Chibi {
                                 }
                             }
                         } else if (there && stage == 1 && mood == Mood.SHUFFLE) {
-                            stage = 2;
-                            moodUntil = now + 2500;
+                            if (RealMove.allowed(config, from) && RealMove.allowed(config, to) && !to.hasItem()) {
+                                RealMove.move(from, to);
+                                set(Mood.HAPPY, 1500);
+                            } else {
+                                stage = 2;
+                                moodUntil = now + 2500;
+                            }
                         }
                     }
                     if (mood == Mood.STEAL && stage == 1) walk(tx, ty, 75, dt);
                 }
-                case TALK -> {
-                    if (partner != null) walk(partner.x + (x < partner.x ? -13 * s : 13 * s), partner.y, 60, dt);
+                case TALK, RPS, HIGHFIVE, HUG, BALL -> {
+                    if (partner != null) {
+                        int gap = mood == Mood.HUG ? 7 : mood == Mood.BALL ? 24 : 12;
+                        walk(partner.x + (x < partner.x ? -gap * s : gap * s), partner.y, 70, dt);
+                    }
                 }
+                case TAG -> { // догонялки: водящий бежит, другой убегает
+                    if (partner != null) {
+                        if (partner.mood != Mood.WALK) {
+                            partner.set(Mood.WALK, 4000);
+                            partner.tx = 8 * s + RANDOM.nextInt(Math.max(1, screen.width - 16 * s));
+                            partner.ty = screen.height - 4;
+                        }
+                        walk(partner.x, partner.y, 85, dt);
+                        if (Math.hypot(partner.x - x, partner.y - y) < 7 * s) {
+                            partner.set(Mood.HAPPY, 1500);
+                            set(Mood.JUMP, 1500);
+                        }
+                    }
+                }
+                case PIGGY -> {
+                    if (partner != null) walk(partner.x, partner.y - 14 * s, 90, dt);
+                }
+                case BOUNCE -> walk(tx, ty, 70, dt);
                 default -> { }
             }
         }
@@ -460,7 +595,23 @@ public final class Chibi {
             armL = swing * 0.6;
         }
         double since = now - moodStart;
-        if (scene == Scene.ROUND) {
+        boolean lying = false;
+        if (order == Order.SLEEP || scene == Scene.BED) {
+            lying = !walking;
+        } else if (order == Order.DANCE || scene == Scene.FIREWORKS || scene == Scene.CAKE) {
+            lift = Math.abs(Math.sin(now / 130.0)) * 4;
+            armR = 2.8 + swing * 0.4;
+            armL = 2.8 - swing * 0.4;
+        } else if (scene == Scene.FISHING) {
+            legR = legL = 1.5;
+            lift = -5;
+            armR = 1.4;
+        } else if (scene == Scene.DUEL) {
+            yaw = x < screen.width / 2.0 ? 1.2 : -1.2;
+            armR = 1.6 + Math.sin(now / 120.0 + (x < screen.width / 2.0 ? 0 : 2)) * 0.9;
+        } else if (scene == Scene.POTION) {
+            roll = 1.2;
+        } else if (scene == Scene.ROUND) {
             armR = armL = 1.6;
         } else if (scene == Scene.CAMPFIRE) {
             legR = legL = 1.5;
@@ -469,6 +620,15 @@ public final class Chibi {
             armR = armL = 1.2;
         } else if (scene == Scene.NONE) {
             switch (mood) {
+                case HIGHFIVE -> armR = 2.4 + Math.sin(now / 90.0) * 0.5;
+                case HUG -> armR = armL = 1.5;
+                case RPS -> armR = 1.3 + Math.abs(Math.sin(now / 150.0));
+                case BALL -> armR = armL = 1.2 + Math.sin(now / 200.0) * 0.4;
+                case READ -> {
+                    armR = armL = 1.3;
+                    nod = 0.3;
+                }
+                case BOUNCE -> lift = Math.abs(Math.sin(now / 200.0)) * 12;
                 case SIT, SLEEP -> {
                     legR = legL = 1.5;
                     lift = -5;
@@ -518,17 +678,36 @@ public final class Chibi {
         if (dragged) angle = Math.max(-0.9, Math.min(0.9, -vx / 500)) + Math.sin(now / 130.0) * 0.12;
         else if (mood == Mood.FLY) angle = spin;
         else if (mood == Mood.FLIP && since < 900) angle = 2 * Math.PI * since / 900;
+        if (lying) {
+            angle = Math.PI / 2;
+            g.fill((int) x - 12 * s, (int) y - 3 * s, (int) x + 12 * s, (int) y, 0xFF8B5A2B);
+        }
         tilt = angle;
         tiltX = x;
         tiltY = base - (dragged ? 20 : 11) * s;
 
         Theme.circle(g, (int) x, (int) y, 3 * s, 0x40000000);
-        figure(g, look, skin(), x, base, s, yaw, legR, legL, armR, armL, roll, nod);
+        // зелье: фигурка то растёт, то уменьшается
+        int size = scene == Scene.POTION ? Math.max(1, (int) Math.round(s * (1.2 + 0.8 * Math.sin(now / 700.0)))) : s;
+        figure(g, look, skin(), x, base, size, yaw, legR, legL, armR, armL, roll, nod);
         tilt = 0;
 
         if (!item.isEmpty()) {
             if ((mood == Mood.STEAL || mood == Mood.SHUFFLE) && stage == 1) g.renderItem(item, (int) x - 8, (int) (base - 29 * s));
             if ((mood == Mood.EAT && stage == 1) || mood == Mood.HOLD) g.renderItem(item, (int) (x - 9 * s - 8), (int) (base - 10 * s));
+        }
+        if (scene == Scene.FISHING && !walking) {
+            g.renderItem(new ItemStack(Items.FISHING_ROD), (int) x - 9 * s - 8, (int) (base - 14 * s));
+            g.fill((int) x - 9 * s, (int) (base - 10 * s), (int) x - 9 * s + 1, (int) (base + 20 + swing * 2), 0xFFDDDDDD);
+        }
+        if (scene == Scene.DUEL) g.renderItem(new ItemStack(Items.IRON_SWORD), (int) x + (x < screen.width / 2.0 ? 5 : -5) * s - 8, (int) (base - 14 * s));
+        if (scene == Scene.NONE && order == Order.FREE) {
+            if (mood == Mood.READ) g.renderItem(item, (int) x - 8, (int) (base - 10 * s));
+            if (mood == Mood.BALL && partner != null && x < partner.x) {
+                double t = (now % 1200) / 600.0;
+                if (t > 1) t = 2 - t;
+                Theme.circle(g, (int) (x + (partner.x - x) * t), (int) (base - 9 * s - Math.sin(t * Math.PI) * 30), 2 * s, 0xFFEF4444);
+            }
         }
         int top = (int) (base - 24 * s);
         boolean named = config.chibiNames;
@@ -542,6 +721,13 @@ public final class Chibi {
     }
 
     private String speech(long now) {
+        if (order == Order.SLEEP || scene == Scene.BED) return now / 500 % 2 == 0 ? "z" : "zZ";
+        if (order == Order.LINE) return "есть!";
+        if (scene == Scene.CAKE) return "с праздником!";
+        if (scene == Scene.FIREWORKS) return "вау!";
+        if (scene == Scene.FISHING) return now / 2000 % 3 == 0 ? "клюёт!" : null;
+        if (scene == Scene.DUEL) return now / 700 % 2 == 0 ? "дзынь!" : null;
+        if (scene == Scene.POTION) return "ого-го";
         if (scene == Scene.ROUND) return "♪ ♫";
         if (scene == Scene.SNOWMAN) return now / 900 % 2 == 0 ? "лепим!" : null;
         if (scene == Scene.CAMPFIRE) return now / 1500 % 2 == 0 ? "тепло ♥" : null;
@@ -560,6 +746,12 @@ public final class Chibi {
             case STEAL -> stage == 1 ? "хе-хе ☺" : null;
             case CHASE -> "!";
             case WAVE -> "привет!";
+            case HIGHFIVE -> "дай пять!";
+            case HUG -> "обнимашки ♥";
+            case RPS -> new String[]{"камень!", "ножницы!", "бумага!"}[(int) ((now / 1500 + System.identityHashCode(this)) & 0xFFFF) % 3];
+            case TAG -> "догоню!";
+            case PIGGY -> "вези!";
+            case READ -> "хм...";
             // говорят по очереди
             case TALK -> partner != null && (now / 1600 + System.identityHashCode(this) % 2) % 2 == 0
                     ? talk[character(look) - 1][(int) (now / 3200 % 3)] : null;
@@ -596,6 +788,16 @@ public final class Chibi {
         if (scarf != 0) {
             block(faces, foot, base, s, yaw, -4.2, -12.3, -2.4, 8.4, 1.6, 4.8, scarf);
             block(faces, foot, base, s, yaw, 1, -11, 2, 2, 4, 0.8, scarf);
+        }
+        if (look.paint.length() == 96) {
+            double[] turn = {foot, base, s, yaw, 0, 0, 0, 0};
+            for (int i = 0; i < 96; i++) {
+                int value = PaintScreen.PALETTE[Character.digit(look.paint.charAt(i), 16) & 15];
+                if (value == 0) continue;
+                double px = -3.5 + (i % 8) * 0.875, py = -12 + (i / 8) * 0.5, z = 2.15;
+                face(faces, turn, px, py, z, px + 0.875, py, z, px, py + 0.5, z, 0, 0, 4, 4, value, 0xFFFFFFFF);
+                face(faces, turn, -px, py, -z, -px - 0.875, py, -z, -px, py + 0.5, -z, 0, 0, 4, 4, value, 0xFFFFFFFF);
+            }
         }
         double headY = -20.5 + nod * 3;
         cube(faces, foot, base, s, yaw, -4.5, headY, -4.5, 9, 9, 9, 0, 0, 8, 8, 8, 0, 0, 0, 0, 0);

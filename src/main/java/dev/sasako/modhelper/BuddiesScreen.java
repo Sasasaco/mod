@@ -17,7 +17,7 @@ public class BuddiesScreen extends Screen {
     private final ModHelper mod;
     private final Config config;
     private int selected;
-    private String status = "Перетащи сюда .png, чтобы дать свой скин";
+    private String status = "Свой скин: перетащи сюда .png";
 
     public BuddiesScreen(ModHelper mod, Config config) {
         super(Component.literal("Гардероб"));
@@ -65,6 +65,31 @@ public class BuddiesScreen extends Screen {
         option(x, y + 172, () -> "Ники над чибиками: " + (config.chibiNames ? "да" : "нет"),
                 () -> config.chibiNames = !config.chibiNames);
         option(x + 156, y + 172, () -> "Обновить скин", () -> Skins.refresh(currentName()));
+        action(x, y + 194, 74, "Код ⧉", () -> {
+            Minecraft.getInstance().keyboardHandler.setClipboard(Extras.code(current()));
+            status = "Код скопирован";
+        });
+        action(x + 78, y + 194, 74, "Вставить", () -> {
+            Config.Buddy friend = Extras.parse(Minecraft.getInstance().keyboardHandler.getClipboard());
+            if (friend == null) {
+                status = "В буфере нет кода чибика";
+                return;
+            }
+            config.buddies.add(friend);
+            selected = config.buddies.size();
+            config.save();
+            rebuildWidgets();
+        });
+        action(x + 156, y + 194, 74, "В /msg", () -> {
+            String to = nick.getValue().trim();
+            if (!to.matches("[A-Za-z0-9_]{3,16}")) {
+                status = "Впиши ник получателя в поле сверху";
+                return;
+            }
+            Minecraft.getInstance().player.connection.sendCommand("msg " + to + " " + Extras.code(current()));
+            status = "Отправлено " + to;
+        });
+        action(x + 234, y + 194, 76, "Одежда ✎", () -> Minecraft.getInstance().setScreen(new PaintScreen(mod, config, current())));
         addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
             selected--;
             current();
@@ -77,6 +102,10 @@ public class BuddiesScreen extends Screen {
         }).bounds(x + 104, y + 150, 40, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Готово"),
                 b -> Minecraft.getInstance().setScreen(new CustomizeScreen(mod, config))).bounds(x + 156, y + 150, 154, 20).build());
+    }
+
+    private void action(int x, int y, int w, String label, Runnable run) {
+        addRenderableWidget(Button.builder(Component.literal(label), b -> run.run()).bounds(x, y, w, 20).build());
     }
 
     private String currentName() {
@@ -106,7 +135,7 @@ public class BuddiesScreen extends Screen {
         Config.Buddy look = current();
         g.fill(x, y + 30, x + 144, y + 144, 0x80181822);
         Chibi.preview(g, look, x + 72, y + 132, 4);
-        g.drawCenteredString(font, status, width / 2, y + 196, 0xFFCCCCCC);
+        g.drawCenteredString(font, status, width / 2, y + 218, 0xFFCCCCCC);
         String name = look.nick.isBlank() ? "Я" : look.nick;
         g.drawCenteredString(font, name + " — " + Chibi.CHARACTERS[Chibi.character(look)], x + 72, y + 34, 0xFFFFFFFF);
         g.drawCenteredString(font, (selected + 1) + " / " + (config.buddies.size() + 1), x + 72, y + 156, 0xFFAAAAAA);

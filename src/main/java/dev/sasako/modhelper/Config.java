@@ -65,9 +65,38 @@ public class Config {
         public int shirt = 0;
         public int scarf = 0;
         public int character = 0;
+        public String paint = "";
     }
 
     public boolean chibiNames = true;
+    public boolean realMove = false;
+    /** Как выглядит личное сообщение на сервере; {nick} = отправитель (это регулярные выражения) */
+    public java.util.List<String> pmFormats = new java.util.ArrayList<>(java.util.List.of(
+            "{nick} ?(?:->|→|») ?(?:я|Я|вам|Вам|me|Me)\\b",
+            "(?:ЛС|PM|MSG)\\]? ?(?:от )?{nick}",
+            "{nick} (?:whispers to you|шепчет вам)",
+            "^От {nick}"));
+
+    public record MenuAction(String label, String command, boolean sendNow) {}
+    public java.util.List<MenuAction> playerMenu;
+
+    /** Меню по правой кнопке; в первый раз собирается из прежних команд */
+    java.util.List<MenuAction> menu() {
+        if (playerMenu == null) {
+            playerMenu = new java.util.ArrayList<>();
+            playerMenu.add(new MenuAction("Ответить", "/msg {nick} ", false));
+            playerMenu.add(new MenuAction("Телепорт", tp, true));
+            playerMenu.add(new MenuAction("Варн 2h 2.5", tempwarn, false));
+            playerMenu.add(new MenuAction("Бан 2h 2.5", ban, false));
+            playerMenu.add(new MenuAction("Кик за ник", kick, false));
+            playerMenu.add(new MenuAction("Мут", tempmute, false));
+            for (Reason r : muteReasons) {
+                playerMenu.add(new MenuAction("Мут: " + r.label(), tempmute + r.args(), false));
+            }
+        }
+        return playerMenu;
+    }
+
     public int pinDelaySeconds = 3;
     public String vanish = "vanish";
     public String kick = "/kick {nick} Смените ник !!!";

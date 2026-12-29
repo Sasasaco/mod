@@ -40,7 +40,7 @@ public final class Wheel {
     }
 
     private static void run(ModHelper mod, Config.Custom c, String nick) {
-        String text = c.command();
+        String text = Extras.fill(c.command());
         boolean needsNick = text.contains("{nick}");
         if (!c.sendNow() || (needsNick && nick == null)) {
             mod.open(text);
