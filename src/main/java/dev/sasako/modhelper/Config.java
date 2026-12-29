@@ -67,6 +67,7 @@ public class Config {
         public int character = 0;
     }
 
+    public boolean chibiNames = true;
     public int pinDelaySeconds = 3;
     public String vanish = "vanish";
     public String kick = "/kick {nick} Смените ник !!!";

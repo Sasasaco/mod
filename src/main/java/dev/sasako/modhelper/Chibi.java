@@ -65,8 +65,6 @@ public final class Chibi {
     private double x = -1, y, tx, ty, vx, vy, spin;
     private long moodStart, moodUntil, last, lastHit, lastPet;
     private int hits, pets;
-    private String skinOwner = "";
-    private PlayerSkin cachedSkin;
 
     private Chibi(Config.Buddy look) {
         this.look = look;
@@ -419,19 +417,20 @@ public final class Chibi {
         y = Math.max(21 * s, Math.min(screen.height - 1, y));
     }
 
-    private PlayerSkin skin() {
+    /** Свой файл → скин с сервера → скачанный по нику → стандартный */
+    private Skins.Look skin() {
         Minecraft client = Minecraft.getInstance();
-        String nick = look.nick;
-        if (nick.isBlank()) return client.player.getSkin();
-        PlayerInfo info = client.getConnection() == null ? null : client.getConnection().getPlayerInfo(nick);
-        if (info != null) {
-            cachedSkin = info.getSkin();
-            skinOwner = nick;
-        } else if (cachedSkin == null || !skinOwner.equals(nick)) {
-            cachedSkin = DefaultPlayerSkin.get(new UUID(0, nick.hashCode()));
-            skinOwner = nick;
-        }
-        return cachedSkin;
+        boolean me = look.nick.isBlank();
+        String name = me ? client.getUser().getName() : look.nick;
+        Skins.Look found = Skins.get(name);
+        if (found != null && found.local()) return found;
+        PlayerInfo info = client.getConnection() == null ? null : client.getConnection().getPlayerInfo(name);
+        boolean real = me ? client.player.getGameProfile().properties().containsKey("textures")
+                : info != null && info.getProfile().properties().containsKey("textures");
+        if (!real && found != null) return found;
+        PlayerSkin server = me ? client.player.getSkin()
+                : info != null ? info.getSkin() : DefaultPlayerSkin.get(new UUID(0, name.hashCode()));
+        return new Skins.Look(server.body().texturePath(), server.model() == PlayerModelType.SLIM, false);
     }
 
     private void render(GuiGraphics g, Config config, AbstractContainerScreen<?> screen, int mouseX, long now) {
@@ -532,9 +531,10 @@ public final class Chibi {
             if ((mood == Mood.EAT && stage == 1) || mood == Mood.HOLD) g.renderItem(item, (int) (x - 9 * s - 8), (int) (base - 10 * s));
         }
         int top = (int) (base - 24 * s);
-        if (!look.nick.isBlank()) label(g, client, look.nick, top - 1, 0xFFDDDDDD);
+        boolean named = config.chibiNames;
+        if (named) label(g, client, look.nick.isBlank() ? client.getUser().getName() : look.nick, top - 1, 0xFFDDDDDD);
         String text = speech(now);
-        if (text != null) label(g, client, text, top - (look.nick.isBlank() ? 1 : 11), 0xFFFFE066);
+        if (text != null) label(g, client, text, top - (named ? 11 : 1), 0xFFFFE066);
     }
 
     private void label(GuiGraphics g, Minecraft client, String text, int top, int color) {
@@ -574,9 +574,9 @@ public final class Chibi {
         figure(g, look, c.skin(), x, y, s, Math.sin(now / 900.0) * 0.8, 0, 0, 0, 0, 0, 0);
     }
 
-    private static void figure(GuiGraphics g, Config.Buddy look, PlayerSkin skinData, double foot, double base, int s,
+    private static void figure(GuiGraphics g, Config.Buddy look, Skins.Look skinData, double foot, double base, int s,
                                double yaw, double legR, double legL, double armR, double armL, double roll, double nod) {
-        boolean slim = skinData.model() == PlayerModelType.SLIM;
+        boolean slim = skinData.slim();
         double aw = slim ? 1.9 : 2.5;
         int au = slim ? 3 : 4;
         double flat = 1;
@@ -603,7 +603,7 @@ public final class Chibi {
         hat(faces, look.hat, foot, base, s, yaw, headY);
         faces.sort(Comparator.comparingDouble(Face::depth));
 
-        Identifier texture = skinData.body().texturePath();
+        Identifier texture = skinData.texture();
         for (Face f : faces) {
             g.pose().pushMatrix();
             g.pose().mul(new Matrix3x2f(

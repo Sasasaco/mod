@@ -7,6 +7,9 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+import java.nio.file.Path;
+import java.util.List;
+
 import java.util.function.Supplier;
 
 /** Гардероб: ты и друзья, изменения видны сразу */
@@ -14,6 +17,7 @@ public class BuddiesScreen extends Screen {
     private final ModHelper mod;
     private final Config config;
     private int selected;
+    private String status = "Перетащи сюда .png, чтобы дать свой скин";
 
     public BuddiesScreen(ModHelper mod, Config config) {
         super(Component.literal("Гардероб"));
@@ -58,6 +62,9 @@ public class BuddiesScreen extends Screen {
             rebuildWidgets();
         }).bounds(x + 156, y + 118, 154, 20).build());
 
+        option(x, y + 172, () -> "Ники над чибиками: " + (config.chibiNames ? "да" : "нет"),
+                () -> config.chibiNames = !config.chibiNames);
+        option(x + 156, y + 172, () -> "Обновить скин", () -> Skins.refresh(currentName()));
         addRenderableWidget(Button.builder(Component.literal("◀"), b -> {
             selected--;
             current();
@@ -70,6 +77,18 @@ public class BuddiesScreen extends Screen {
         }).bounds(x + 104, y + 150, 40, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Готово"),
                 b -> Minecraft.getInstance().setScreen(new CustomizeScreen(mod, config))).bounds(x + 156, y + 150, 154, 20).build());
+    }
+
+    private String currentName() {
+        Config.Buddy look = current();
+        return look.nick.isBlank() ? Minecraft.getInstance().getUser().getName() : look.nick;
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (paths.isEmpty()) return;
+        status = Skins.importFile(currentName(), paths.get(0))
+                ? "Скин установлен для " + currentName() : "Нужен скин .png 64x64 или 64x32";
     }
 
     private void option(int x, int y, Supplier<String> label, Runnable change) {
@@ -87,6 +106,7 @@ public class BuddiesScreen extends Screen {
         Config.Buddy look = current();
         g.fill(x, y + 30, x + 144, y + 144, 0x80181822);
         Chibi.preview(g, look, x + 72, y + 132, 4);
+        g.drawCenteredString(font, status, width / 2, y + 196, 0xFFCCCCCC);
         String name = look.nick.isBlank() ? "Я" : look.nick;
         g.drawCenteredString(font, name + " — " + Chibi.CHARACTERS[Chibi.character(look)], x + 72, y + 34, 0xFFFFFFFF);
         g.drawCenteredString(font, (selected + 1) + " / " + (config.buddies.size() + 1), x + 72, y + 156, 0xFFAAAAAA);

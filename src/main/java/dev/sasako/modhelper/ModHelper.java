@@ -13,7 +13,6 @@ import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -267,15 +266,13 @@ public class ModHelper implements ClientModInitializer {
         int w = Math.min(60, (width - 4) / row.size() - 2);
         for (int i = 0; i < row.size(); i++) {
             Runnable run = row.get(i).run();
-            Button button = Button.builder(Component.literal(row.get(i).label()), b -> {
-                        run.run();
-                        // возвращаем курсор в строку чата, чтобы Enter не нажимал кнопку
-                        for (AbstractWidget widget : Screens.getButtons(screen)) {
-                            if (widget instanceof EditBox box) screen.setFocused(box);
-                        }
-                    })
-                    .bounds(2 + i * (w + 2), height - 30, w, 14)
-                    .build();
+            StyledButton button = new StyledButton(2 + i * (w + 2), height - 30, w, 14, row.get(i).label(), config, () -> {
+                run.run();
+                // возвращаем курсор в строку чата, чтобы Enter не нажимал кнопку
+                for (AbstractWidget widget : Screens.getButtons(screen)) {
+                    if (widget instanceof EditBox box) screen.setFocused(box);
+                }
+            });
             NO_FOCUS.add(button);
             Screens.getButtons(screen).add(button);
         }
