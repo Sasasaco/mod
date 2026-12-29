@@ -45,25 +45,16 @@ public class Config {
 
     public record Extra(String word, String title) {}
 
-    public java.util.List<Friend> friends = new java.util.ArrayList<>();
-    public int chibiExtra = 0;
-    public int chibiTrait = 0;
     public java.util.List<String> chatOrder = new java.util.ArrayList<>();
     public java.util.Set<String> chatHidden = new java.util.HashSet<>();
-    public int chatWidth = 60;
-    public int chatHeight = 14;
     public int popupWidth = 200;
 
-    public record Friend(String nick, int hat, int extra, int trait) {}
 
     public double popupFx = 1.0;
     public double popupFy = 0.0;
-    public int popupWidth = 200;
     public boolean alertSpec = true;
     public boolean alertWords = true;
     public boolean alertExtra = true;
-    public java.util.List<String> chatOrder = new java.util.ArrayList<>();
-    public java.util.Set<String> chatHidden = new java.util.HashSet<>();
     public Buddy me = new Buddy();
     public java.util.List<Buddy> buddies = new java.util.ArrayList<>();
 
@@ -115,12 +106,6 @@ public class Config {
             if (Files.exists(path)) {
                 Config c = gson.fromJson(Files.readString(path, StandardCharsets.UTF_8), Config.class);
                 if (c != null) {
-                    // друг из прошлой версии переезжает в общий список
-                    if (!c.friendNick.isBlank()) {
-                        c.friends.add(new Friend(c.friendNick, 0, 0, 0));
-                        c.friendNick = "";
-                        c.save();
-                    }
                     // старый шаблон из прошлых версий был без срока
                     if ("/tempwarn {nick} 2.5".equals(c.tempwarn)) c.tempwarn = "/tempwarn {nick} 2h 2.5";
                     if (!c.friendNick.isBlank()) { // переносим друга из прошлой версии
